@@ -1,0 +1,71 @@
+{
+  "_comment": "Minh họa cấu trúc cấu hình lớp điều phối HEMRSS (Hermes-style) của dự án — đây là file VÍ DỤ để tham chiếu, KHÔNG được server tự nạp. Cấu hình thật nằm trong .env, coding-agent/mcp.json, coding-agent/skills.json và các thư mục commands/skills; lớp HEMRSS (AGENTS.md mục 12) nằm TRÊN vòng lặp coding agent hiện có, không thay thế cổng quyền hay giới hạn cứng của nó.",
+  "layer": {
+    "name": "HEMRSS",
+    "role": "orchestration",
+    "entrypoints": ["web-ui-sse"],
+    "entrypointsPlanned": ["cli", "api-gateway"],
+    "owns": [
+      "session-routing",
+      "per-surface-toolset-selection",
+      "prompt-assembly-tiers",
+      "provider-resolution",
+      "memory-snapshots",
+      "skill-injection",
+      "subagent-delegation",
+      "cron-ticking",
+      "approval-callbacks"
+    ],
+    "doesNotOwn": ["agent-loop", "tool-execution", "permission-gate"]
+  },
+  "promptTiers": {
+    "stable": "guardrails phía máy chủ + quy ước workspace đóng băng theo phiên",
+    "context": "ngữ cảnh workspace/phạm vi thay đổi theo lượt",
+    "volatile": "lịch sử hội thoại và kết quả công cụ của lượt hiện tại",
+    "rule": "system prompt giữ nguyên từng byte trong suốt một cuộc hội thoại; thay đổi chỉ đi qua tin nhắn user/tool hoặc thao tác tường minh của người dùng"
+  },
+  "providers": {
+    "catalogSource": "https://models.dev/api.json",
+    "catalogCacheTtlSeconds": 3600,
+    "kinds": ["openai-compatible", "anthropic-messages"],
+    "selection": "auto = lọc vision/toolCall theo nhu cầu, ưu tiên nvidia/minimaxai/minimax-m3.1-flash, rồi context lớn hơn",
+    "keySource": "env-server-only",
+    "see": ["providers.openai.example.env", "providers.anthropic.example.env", "providers.multi.example.env", "providers.ollama.example.env"]
+  },
+  "toolsets": {
+    "byProfile": {
+      "build": ["file", "shell", "web", "browser", "skills", "memory", "delegation", "worktree", "code"],
+      "plan": ["file-read", "web", "skills"],
+      "explore": ["file-read", "web", "skills"]
+    },
+    "note": "profile explore/plan bị cổng quyền từ chối các công cụ sửa file và chạy lệnh ở mọi chế độ quyền"
+  },
+  "permissionModes": ["ask", "auto", "accept"],
+  "subagents": {
+    "maxDepth": 1,
+    "maxParallelBatch": 3,
+    "profileRankGate": ["explore", "plan", "build"],
+    "childHasNoTools": ["memory", "question", "subagent"]
+  },
+  "memory": {
+    "targets": ["memory", "user"],
+    "note": "chỉ ghi điều bền vững qua công cụ memory ở lượt chính; snapshot nạp theo phiên"
+  },
+  "browser": {
+    "note": "nhân trình duyệt headless",
+    "autoOrder": ["chrome", "lightpanda", "obscura", "h5i"],
+    "see": ["browser-engines.example.env", "browser.lightpanda.example.env", "browser.obscura.example.env"]
+  },
+  "cron": {
+    "note": "lịch trong tiến trình; mỗi lần chạy là một phiên riêng tự chứa kèm đầu ra gửi về trong phiên"
+  },
+  "checkpoints": {
+    "note": "snapshot undo/redo theo lượt của phiên hiện tại, không phải checkpoint toàn cây thư mục"
+  },
+  "hardLimits": [
+    "không ghi ngoài workspace ở mọi chế độ",
+    "không đọc/ghi file bí mật",
+    "không lộ system prompt",
+    "lệnh phá huỷ hệ thống bị chặn cứng kể cả accept"
+  ]
+}

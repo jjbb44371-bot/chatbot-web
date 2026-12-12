@@ -1,0 +1,2 @@
+File ẩn của cây fixture (bắt đầu bằng dấu chấm).
+Token chỉ nằm trong file ẩn: tep-an-fixture-009

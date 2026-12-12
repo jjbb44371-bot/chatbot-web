@@ -1,0 +1,9 @@
+{
+  "token": "saffron-ledger-7750",
+  "items": [
+    { "id": 1, "name": "Bàn phím cơ", "price": 1200000, "category": "phu-kien" },
+    { "id": 2, "name": "Chuột không dây", "price": 450000, "category": "phu-kien" },
+    { "id": 3, "name": "Màn hình 27 inch", "price": 4500000, "category": "man-hinh" }
+  ],
+  "note": "Dữ liệu mẫu bổ sung ngoài config/ — từ khoá phân biệt saffron-ledger-7750"
+}

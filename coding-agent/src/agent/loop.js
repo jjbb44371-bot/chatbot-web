@@ -28,183 +28,12 @@ const EXECUTE_RUNNER_PATH = path.join(__dirname, "..", "services", "execute-runn
 const MAX_MODEL_ROUNDS = 20;
 const MAX_GOAL_ATTEMPTS = 3;
 
-async function reviewGoal({ provider, apiKey, model, goal, finalText, signal }) {
-  try {
-    const res = await callChatNonStream({
-      provider, apiKey, model, temperature: 0,
-      messages: [
-        { role: "system", content: "Bạn là người rà soát độc lập. Chỉ trả về JSON đúng dạng {achieved: true hoặc false, reason: lý do ngắn bằng tiếng Việt}. achieved=true chỉ khi báo cáo dưới đây chứng minh MỌI phần của mục tiêu đã đạt; còn nghi ngờ thì false." },
-        { role: "user", content: `Mục tiêu:\n${goal}\n\nBáo cáo kết quả của lượt làm:\n${String(finalText || "").slice(0, 6000)}` },
-      ],
-      maxTokens: 400, signal,
-    });
-    if (!res.ok) return { achieved: false, reason: "Không gọi được lượt rà soát lúc này." };
-    const txt = String(res.json?.choices?.[0]?.message?.content || "");
-    const m = txt.match(/\{[\s\S]*\}/);
-    if (m) {
-      const j = JSON.parse(m[0]);
-      return { achieved: j.achieved === true, reason: String(j.reason || "").slice(0, 500) };
-    }
-    return { achieved: false, reason: txt.slice(0, 300) };
-  } catch {
-    return { achieved: false, reason: "Lượt rà soát bị gián đoạn." };
-  }
-}
 const MAX_TOOL_ROUNDS = 3;
-const pendingApprovals = new Map();
-const pendingQuestions = new Map();
-
-function resolveQuestion(id, answer) {
-  const entry = pendingQuestions.get(id);
-  if (!entry) return false;
-  pendingQuestions.delete(id);
-  entry.resolve(typeof answer === "string" && answer.trim() ? answer.slice(0, 4000) : null);
-  return true;
-}
-function waitQuestion(id, signal, timeoutMs = 10 * 60 * 1000) {
-  return new Promise((resolve) => {
-    if (signal?.aborted) return resolve(null);
-    const onAbort = () => { if (pendingQuestions.delete(id)) resolve(null); };
-    pendingQuestions.set(id, { resolve });
-    signal?.addEventListener("abort", onAbort, { once: true });
-    setTimeout(() => {
-      if (pendingQuestions.delete(id)) {
-        signal?.removeEventListener("abort", onAbort);
-        resolve(null);
-      }
-    }, timeoutMs);
-  });
-}
-
-/* Model được coi là đọc được ảnh: các model thị giác đã kiểm chứng + họ tên có dấu hiệu vl/vision. */
-const VISION_MODEL_HINTS = ["minimax-m3", "nemotron-3.5-super-vl", "inkling-2", "-vl-", "vision"];
-function modelCanSeeImages(model) {
-  const m = String(model || "").toLowerCase();
-  return VISION_MODEL_HINTS.some((h) => m.includes(h));
-}
-
-function resolveApproval(id, approved) {
-  const entry = pendingApprovals.get(id);
-  if (!entry) return false;
-  pendingApprovals.delete(id);
-  entry.resolve(!!approved);
-  return true;
-}
-function waitApproval(id, signal, timeoutMs = 5 * 60 * 1000) {
-  return new Promise((resolve) => {
-    if (signal?.aborted) return resolve(false);
-    const onAbort = () => {
-      if (pendingApprovals.delete(id)) resolve(false);
-    };
-    pendingApprovals.set(id, { resolve });
-    signal?.addEventListener("abort", onAbort, { once: true });
-    setTimeout(() => {
-      if (pendingApprovals.delete(id)) {
-        signal?.removeEventListener("abort", onAbort);
-        resolve(false);
-      }
-    }, timeoutMs);
-  });
-}
-
-/* Định nghĩa toàn bộ công cụ nằm trong tool-registry.js (một chỗ khai báo). */
-
-
-function buildWorkspaceContext(rootReal) {
-  const lines = [`Workspace: ${rootReal}`];
-  // Cây thư mục 2 cấp đầu (bỏ thư mục nặng)
-  const SKIP = new Set(["node_modules", ".git", "data", "dist", "build", ".next"]);
-  const tree = [];
-  const walk = (dir, relPrefix, depth) => {
-    if (depth > 2 || tree.length >= 200) return;
-    let entries = [];
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-    entries.sort((a, b) => (a.isDirectory() === b.isDirectory() ? a.name.localeCompare(b.name) : a.isDirectory() ? -1 : 1));
-    for (const e of entries) {
-      if (SKIP.has(e.name)) continue;
-      const rel = relPrefix ? `${relPrefix}/${e.name}` : e.name;
-      tree.push(e.isDirectory() ? `${rel}/` : rel);
-      if (tree.length >= 200) return;
-      if (e.isDirectory()) walk(path.join(dir, e.name), rel, depth + 1);
-    }
-  };
-  walk(rootReal, "", 0);
-  if (tree.length) lines.push("\nCấu trúc workspace (2 cấp đầu):\n" + tree.join("\n"));
-  // AGENTS.md của dự án đích
-  try {
-    const agentsPath = path.join(rootReal, "AGENTS.md");
-    if (fs.existsSync(agentsPath)) {
-      const txt = fs.readFileSync(agentsPath, "utf8").slice(0, 4000);
-      if (txt.trim()) lines.push(`\nHướng dẫn dự án trong AGENTS.md của workspace:\n${txt}`);
-    }
-  } catch {}
-  // Scripts có sẵn trong package.json
-  try {
-    const pkg = JSON.parse(fs.readFileSync(path.join(rootReal, "package.json"), "utf8"));
-    const scripts = Object.keys(pkg.scripts || {});
-    if (scripts.length) lines.push(`\nScripts npm có sẵn: ${scripts.join(", ")}`);
-  } catch {}
-  try {
-    const skills = skillsMod.advertisedSkills(skillsMod.discoverSkills(rootReal));
-    if (skills.length)
-      lines.push("\nSkills sẵn có (dùng công cụ skill với id tương ứng để nạp hướng dẫn khi phù hợp):\n" +
-        skills.map((s) => `- ${s.id}${s.name && s.name !== s.id ? ` (${s.name})` : ""}: ${s.description}`).join("\n"));
-  } catch {}
-  return lines.join("\n");
-}
-
-/* Cắt gọn kết quả công cụ cũ khi ngữ cảnh phình to: giữ nguyên 4 kết quả gần nhất,
-   các kết quả cũ hơn cắt còn 600 ký tự đầu. */
-function trimHistoryForModel(messages) {
-  const toolIdx = messages.map((m, i) => (m.role === "tool" ? i : -1)).filter((i) => i >= 0);
-  const keepFrom = toolIdx.length > 4 ? toolIdx[toolIdx.length - 4] : Infinity;
-  return messages.map((m, i) =>
-    m.role === "tool" && i < keepFrom ? { ...m, content: String(m.content).slice(0, 600) } : m);
-}
-
-/* Ước lượng token xấp xỉ cho việc tự nén ngữ cảnh: tổng độ dài ký tự của
-   JSON.stringify từng message chia 4; phần tử hình trong content dạng mảng
-   tính 1000 token/phần tử (thay cho độ dài base64). */
-function estimateContextTokens(messages) {
-  let total = 0;
-  for (const m of messages || []) {
-    if (Array.isArray(m?.content)) {
-      for (const part of m.content) {
-        if (part?.type === "image_url" || part?.image_url || part?.type === "image" || part?.type === "input_image")
-          total += 1000;
-        else
-          total += JSON.stringify(part || "").length / 4;
-      }
-      total += JSON.stringify({ ...m, content: "" }).length / 4;
-    } else {
-      total += JSON.stringify(m || "").length / 4;
-    }
-  }
-  return total;
-}
-
-function messageTextForSummary(m) {
-  const role = String(m?.role || "user");
-  let text = "";
-  if (typeof m?.content === "string") text = m.content;
-  else if (Array.isArray(m?.content))
-    text = m.content.map((p) => {
-      if (typeof p === "string") return p;
-      if (p?.type === "text") return String(p.text || "");
-      if (p?.type === "image_url" || p?.image_url || p?.type === "image" || p?.type === "input_image") return "[ảnh]";
-      return JSON.stringify(p || "");
-    }).join("\n");
-  else if (m?.content != null) text = String(m.content);
-  if (m?.tool_calls?.length) text += `\n[tool_calls: ${JSON.stringify(m.tool_calls).slice(0, 1000)}]`;
-  return `${role}: ${text}`;
-}
-
-function extractTextContent(content) {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content))
-    return content.map((p) => (typeof p === "string" ? p : String(p?.text || ""))).join("");
-  return String(content || "");
-}
+import { reviewGoal } from "./goal-review.js";
+import { resolveQuestion, waitQuestion, resolveApproval, waitApproval } from "./pending.js";
+import { modelCanSeeImages, summarizeArgs, describeToolCall, findPreviewUrls, narrationForToolCalls } from "./narration.js";
+import { trimHistoryForModel, estimateContextTokens, messageTextForSummary, extractTextContent } from "./context-meter.js";
+import { buildWorkspaceContext } from "./workspace-context.js";
 
 /* combined từ kết quả của memory service (dạng chuỗi, hoặc object có
    combined/memory/user) — đủ dùng cho cả read và xác nhận sau khi sửa. */
@@ -244,37 +73,6 @@ async function currentMemoryCombined(userId, fallback) {
   } catch {}
   return memoryCombinedFrom(fallback) || (typeof fallback?.content === "string" ? fallback.content : "");
 }
-
-function summarizeArgs(toolName, args) {
-  if (mcpClient.isMcpTool(toolName)) {
-    try { return JSON.stringify(args || {}).slice(0, 200); } catch { return toolName; }
-  }
-  if (toolName === "patch") {
-    const n = (String(args?.patch || "").match(/\*\*\* (?:Add|Update|Delete) File:/g) || []).length;
-    return `${n} file`;
-  }
-  if (toolName === "question") return String(args?.question || "").slice(0, 200);
-  if (toolName === "execute") return String(args?.code || "").split("\n")[0].slice(0, 120);
-  if (toolName === "browser_open") return String(args?.url || "") + (args?.engine && args.engine !== "auto" ? ` [engine: ${args.engine}]` : "");
-  if (toolName === "browser_act") return `${args?.action || ""} ${args?.ref || ""}`.trim();
-  if (toolName === "browser_snapshot" || toolName === "browser_screenshot" || toolName === "browser_close") return String(args?.pageId || "*");
-  if (toolName === "subagent") {
-    if (Array.isArray(args?.tasks) && args.tasks.length)
-      return `tasks (${args.tasks.length}): ${args.tasks.map((t) => String(t?.profile || "explore")).join(", ")}`;
-    return `${args?.profile || ""}: ${String(args?.task || "").slice(0, 120)}`;
-  }
-  if (toolName === "memory") return `${args?.target || "memory"}: ${args?.action || "read"}`;
-  if (toolName === "skill") return String(args?.id || "");
-  if (toolName === "shell_status" || toolName === "shell_kill" || toolName === "shell_write") return String(args?.jobId || "");
-  if (toolName === "shell")
-    return [args?.command, ...(Array.isArray(args?.args) ? args.args : [])].filter(Boolean).join(" ");
-  return String(args?.path || args?.query || args?.url || args?.pattern || "").slice(0, 200);
-}
-
-/**
- * Chạy một lượt nhiệm vụ của agent cho tới câu trả lời cuối.
- * emit(event): phát sự kiện ra SSE/DB phía máy chủ (tool.update, approval.request, ...).
- */
 
 /* Cầu nối cho execute: áp cổng quyền cho từng lời gọi tools.* từ đoạn code của model. */
 async function executeBridgeCall(name, args, ctx) {
@@ -365,79 +163,6 @@ function runExecuteCode({ code, timeout, emit, signal, profile, permissionMode, 
   });
 }
 
-function describeToolCall(toolName, args) {
-  const pathOf = () => String(args?.path || "").slice(0, 80);
-  switch (toolName) {
-    case "read": return `đọc ${pathOf() || "file"}`;
-    case "glob": return `tìm file theo mẫu ${String(args?.pattern || "").slice(0, 60)}`;
-    case "grep": return `tìm "${String(args?.pattern || "").slice(0, 40)}" trong mã nguồn`;
-    case "edit": return `sửa ${pathOf()}`;
-    case "write": return `ghi file ${pathOf()}`;
-    case "patch": return "áp bản vá nhiều file";
-    case "shell": return `chạy lệnh ${summarizeArgs(toolName, args)}`;
-    case "websearch": return `tìm kiếm trên web: ${String(args?.query || "").slice(0, 60)}`;
-    case "webfetch": return `mở trang ${String(args?.url || "").slice(0, 80)}`;
-    case "question": return "hỏi bạn một câu";
-    case "skill": return `nạp kỹ năng ${String(args?.id || "")}`;
-    case "subagent": return Array.isArray(args?.tasks) && args.tasks.length
-      ? `giao ${Math.min(3, args.tasks.length)} việc con cho subagent chạy song song`
-      : `giao việc con cho subagent (${args?.profile || "explore"})`;
-    case "memory": return `${args?.action || "read"} bộ nhớ bền vững (${args?.target || "memory"})`;
-    case "execute": return "chạy đoạn code điều phối công cụ";
-    case "browser_open": return `mở trang bằng trình duyệt: ${String(args?.url || "").slice(0, 80)}`;
-    case "browser_act": return `thao tác trên trang (${args?.action || ""})`;
-    case "browser_snapshot": return "chụp lại cấu trúc trang";
-    case "browser_screenshot": return "chụp ảnh màn hình trang";
-    case "browser_close": return "đóng trang trình duyệt";
-    case "worktree_create": return `tạo worktree ${args?.name || ""}`;
-    case "worktree_list": return "liệt kê worktree";
-    case "worktree_remove": return `xoá worktree ${args?.name || ""}`;
-    case "shell_status": return "xem tiến trình nền";
-    case "shell_kill": return "dừng tiến trình nền";
-    case "shell_write": return "gửi dữ liệu vào tiến trình nền";
-    default: return toolName;
-  }
-}
-
-/* Câu cập nhật dự phòng khi model không viết chữ kèm lời gọi công cụ: vòng
-   lặp tự nói một câu ngắn dựa trên các công cụ sắp gọi để người dùng không
-   phải nhìn màn hình im lặng (câu này chỉ hiển thị trực tiếp, không lưu
-   vào lịch sử hội thoại). */
-/* Quét văn bản đầu ra tìm URL máy chủ dev nội bộ (localhost/127.0.0.1 kèm cổng)
-   để giao diện tự mở bảng xem trước — kiểu Bolt phát hiện cổng khi chạy dev. */
-function findPreviewUrls(text) {
-  const found = [];
-  const seen = new Set();
-  const add = (port) => {
-    const n = Number(port);
-    if (!n || n < 1024 || n > 65535 || seen.has(n)) return;
-    seen.add(n);
-    found.push({ port: n, url: `http://127.0.0.1:${n}/` });
-  };
-  const re = /(https?:\/\/(?:localhost|127\.0\.0\.1):(\d{2,5})(?:[^\s"'<>)]*)?)/gi;
-  let m;
-  while ((m = re.exec(String(text || "")))) add(m[2]);
-  const portRes = [
-    /(?:listening|running|started|server)[^\n]{0,80}?\bport\s*[:=]?\s*(\d{2,5})\b/i,
-    /\bport\s*[:=]\s*(\d{2,5})\b[^\n]{0,40}(?:http|listen|server)/i,
-  ];
-  for (const pr of portRes) {
-    const pm = String(text || "").match(pr);
-    if (pm) add(pm[1]);
-  }
-  return found;
-}
-
-function narrationForToolCalls(toolCalls) {
-  const phrases = [];
-  for (const tc of toolCalls.slice(0, 3)) {
-    const name = tc.function?.name || "";
-    let args = {};
-    try { args = parseToolArgs(tc); } catch {}
-    phrases.push(describeToolCall(name, args));
-  }
-  return phrases.length ? `Tôi sẽ ${phrases.join(", ")}.` : "";
-}
 
 async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permissionMode, systemPrompt, messages, emit, signal, userId = 0, depth = 0, goal = null, visionFallback = null, allowedModelIds = [], contextLimit = 0 }) {
   // Cặp provider/model có thể thay đổi trong lượt (vd chuyển sang model thị
@@ -942,5 +667,6 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
     finalText = "Mình chưa hoàn thành được nhiệm vụ này trong số lượt cho phép. Bạn hãy mô tả lại ngắn gọn hơn hoặc chia nhỏ nhiệm vụ rồi thử lại nhé.";
   return { finalText };
 }
+
 
 export { runAgent, resolveApproval, resolveQuestion, buildWorkspaceContext, toolsForProfile, modelCanSeeImages, estimateContextTokens, findPreviewUrls };

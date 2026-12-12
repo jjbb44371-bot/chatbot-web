@@ -1,0 +1,10 @@
+{
+  "name": "fixture-sample-project",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cây dữ liệu mẫu (fixture) cho kiểm thử glob/grep/read — không phải dự án chạy thật. Từ khoá phân biệt: fixturepack-unique-0001",
+  "scripts": {
+    "note": "Thư mục này chỉ chứa dữ liệu mẫu cho test, không có lệnh build"
+  }
+}

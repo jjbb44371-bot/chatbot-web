@@ -1,0 +1,10 @@
+{
+  "token": "marble-falcon-5523",
+  "routes": [
+    { "path": "/", "page": "home", "public": true },
+    { "path": "/about", "page": "about", "public": true },
+    { "path": "/posts", "page": "post-list", "public": true },
+    { "path": "/admin", "page": "admin", "public": false }
+  ],
+  "note": "Fixture config/routes.json — từ khoá phân biệt marble-falcon-5523"
+}

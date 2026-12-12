@@ -1,0 +1,19 @@
+{
+  "_comment": "File mẫu máy chủ MCP qua stdio cho coding-agent/mcp.json. KHÔNG có sẵn giá trị bí mật: trường env có thể tham chiếu biến môi trường phía máy chủ. Chép mục trong servers vào coding-agent/mcp.json rồi khởi động lại server (npm run dev) ở gốc dự án.",
+  "servers": [
+    {
+      "name": "echo",
+      "transport": "stdio",
+      "command": "node",
+      "args": ["examples/mcp-echo/server.mjs"],
+      "env": {}
+    },
+    {
+      "name": "filesystem",
+      "transport": "stdio",
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/đường/dẫn/thư-mục-được-phép"],
+      "env": {}
+    }
+  ]
+}

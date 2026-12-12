@@ -1,0 +1,23 @@
+{
+  "_comment": "File mẫu máy chủ MCP qua Streamable HTTP. Giá trị header dạng env:TEN_BIEN được lấy từ biến môi trường phía máy chủ lúc kết nối nên file cấu hình không chứa bí mật. versionNegotiation mặc định auto (thử 2026-07-28, lùi về 2025); pin/legacy chỉ khai khi cần ép cứng.",
+  "servers": [
+    {
+      "name": "remote",
+      "transport": "http",
+      "url": "https://example.com/mcp",
+      "headers": {
+        "Authorization": "env:MCP_TOKEN"
+      },
+      "versionNegotiation": "auto"
+    },
+    {
+      "name": "remote-legacy",
+      "transport": "http",
+      "url": "https://example.com/legacy-mcp",
+      "headers": {
+        "Authorization": "env:MCP_LEGACY_TOKEN"
+      },
+      "versionNegotiation": "legacy"
+    }
+  ]
+}

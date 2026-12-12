@@ -1,0 +1,8 @@
+{
+  "_comment": "File mẫu cấu trúc skills.json: nguồn quét kỹ năng cho coding-agent. Đặt bản thật tại coding-agent/skills.json (toàn cục) hoặc <workspace>/.coding-agent/skills.json (dự án, thắng trước). Mỗi phần tử trong sources là đường dẫn tương đối/tuyệt đối tới thư mục skills, ~/..., hoặc URL HTTP catalog. Không chứa bí mật.",
+  "sources": [
+    "./skills",
+    "~/my-skills",
+    "https://example.com/skill-catalog/"
+  ]
+}

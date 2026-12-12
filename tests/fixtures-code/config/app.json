@@ -1,0 +1,14 @@
+{
+  "appName": "Fixture Shop",
+  "token": "onyx-lantern-1209",
+  "apiBaseUrl": "http://127.0.0.1:4100",
+  "features": {
+    "posts": true,
+    "comments": false
+  },
+  "pagination": {
+    "defaultPageSize": 20,
+    "maxPageSize": 100
+  },
+  "note": "Fixture config/app.json — từ khoá phân biệt onyx-lantern-1209"
+}

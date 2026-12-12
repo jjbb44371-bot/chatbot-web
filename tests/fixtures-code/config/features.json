@@ -1,0 +1,13 @@
+{
+  "token": "copper-meadow-8867",
+  "flags": {
+    "searchEnabled": true,
+    "darkMode": true,
+    "betaCheckout": false
+  },
+  "limits": {
+    "maxUploadMb": 10,
+    "maxTitleLength": 120
+  },
+  "note": "Fixture config/features.json — từ khoá phân biệt copper-meadow-8867"
+}

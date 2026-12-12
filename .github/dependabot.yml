@@ -1,0 +1,13 @@
+# Cập nhật phụ thuộc tự động cho hệ sinh thái npm ở gốc repo.
+# Thư mục "/" là nơi đặt package.json của dự án (chatbot-web).
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      production:
+        patterns:
+          - "*"

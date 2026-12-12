@@ -1,0 +1,24 @@
+/* Fixture: CSS chủ đề tối. Từ khoá phân biệt duy nhất: violet-harbor-2280 */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fixture-bg: #11151c;
+    --fixture-panel: #1a212d;
+    --fixture-border: #2e394d;
+  }
+  body { background: var(--fixture-bg); }
+  .card {
+    background: var(--fixture-panel);
+    border-color: var(--fixture-border);
+  }
+  .modal-backdrop {
+    background: rgba(0, 0, 0, 0.55);
+  }
+}
+
+.modal {
+  background: #fff;
+  border-radius: 10px;
+  max-width: 560px;
+  margin: 10vh auto;
+  padding: 20px;
+}

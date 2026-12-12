@@ -1,0 +1,12 @@
+{
+  "name": "example-node-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Ví dụ API thuần Node không dependency: server + routes tách riêng + test node:test.",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test.mjs"
+  },
+  "engines": { "node": ">=22" }
+}

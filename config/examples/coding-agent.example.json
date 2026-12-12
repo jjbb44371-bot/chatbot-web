@@ -1,0 +1,32 @@
+{
+  "_comment": "Minh họa cấu trúc tùy chọn của coding agent — đây là file ví dụ, KHÔNG được server tự nạp. server thật đọc cấu hình từ coding-agent/mcp.json, coding-agent/skills.json, các thư mục commands/skills và biến môi trường trong .env. Dùng file này như danh mục tham chiếu khi viết cấu hình thật.",
+  "workspace": {
+    "default": "workspace/sample-app",
+    "note": "Workspace là thư mục làm việc được jail theo realpath; đổi trên trang Code bằng ô workspace hoặc truyền khi gọi API."
+  },
+  "defaults": {
+    "profile": "build",
+    "permissionMode": "ask",
+    "model": "auto"
+  },
+  "profiles": ["build", "plan", "explore"],
+  "permissionModes": ["ask", "auto", "accept"],
+  "mcp": {
+    "configPath": "coding-agent/mcp.json",
+    "see": ["mcp.stdio.example.json", "mcp.http.example.json"]
+  },
+  "skills": {
+    "globalConfigPath": "coding-agent/skills.json",
+    "builtinDir": "coding-agent/skills",
+    "see": "skills.sources.example.json"
+  },
+  "browser": {
+    "engines": ["chrome", "lightpanda", "obscura", "h5i"],
+    "autoOrder": ["chrome", "lightpanda", "obscura", "h5i"],
+    "see": "browser-engines.example.env"
+  },
+  "providers": {
+    "envExample": ".env.example",
+    "see": ["providers.openai.example.env", "providers.anthropic.example.env", "providers.multi.example.env"]
+  }
+}

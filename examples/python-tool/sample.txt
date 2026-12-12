@@ -1,0 +1,3 @@
+Máy chủ chỉ gọi model bằng khóa phía máy chủ.
+Máy chủ lưu cả hai tin vào cơ sở dữ liệu.
+Trình duyệt không chứa khóa.

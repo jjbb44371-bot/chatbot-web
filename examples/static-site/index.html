@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Danh sách việc mẫu</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="card">
+    <h1>Danh sách việc mẫu</h1>
+    <p class="hint">Trang tĩnh thuần HTML/CSS/JS — mở trực tiếp file này bằng trình duyệt, không cần server.</p>
+    <form id="form">
+      <label for="text">Việc mới</label>
+      <div class="row">
+        <input id="text" type="text" placeholder="Ví dụ: Đọc tài liệu 22" autocomplete="off" required />
+        <button type="submit">Thêm</button>
+      </div>
+    </form>
+    <ul id="list"></ul>
+    <p id="empty" class="hint">Chưa có việc nào. Thêm một việc để thử.</p>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

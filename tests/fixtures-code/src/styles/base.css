@@ -1,0 +1,30 @@
+/* Fixture: CSS nền. Từ khoá phân biệt duy nhất: scarlet-ribbon-4417 */
+:root {
+  --fixture-accent: #2563eb;
+  --fixture-gap: 16px;
+  font-family: system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  background: #f7f8fa;
+  color: #1c2330;
+}
+
+.btn {
+  border: 1px solid var(--fixture-accent);
+  border-radius: 6px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.btn-primary { background: var(--fixture-accent); color: #fff; }
+.btn-ghost { background: transparent; color: var(--fixture-accent); }
+.btn-danger { background: #b91c1c; border-color: #b91c1c; color: #fff; }
+
+.card {
+  background: #fff;
+  border: 1px solid #d9dee6;
+  border-radius: 8px;
+  padding: var(--fixture-gap);
+}

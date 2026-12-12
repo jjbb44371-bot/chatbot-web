@@ -4,6 +4,7 @@
 !.env.example
 data/
 coding-agent/data/
+coding-agent/data/memory/
 node_modules/
 
 # Database runtime (SQLite) và file WAL kèm theo

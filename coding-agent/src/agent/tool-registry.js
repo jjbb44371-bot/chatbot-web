@@ -177,15 +177,28 @@ const SUBAGENT_TOOL = {
   type: "function",
   function: {
     name: "subagent",
-    description: "Mở một lượt agent con độc lập để làm một nhiệm vụ con khép kín, rồi trả kết quả tóm tắt về cho bạn. profile gồm build (được sửa), plan (chỉ phân tích), explore (chỉ tìm/đọc) và không cao hơn chế độ hiện tại. Dùng cho việc tách biệt rõ ràng như lập bản đồ thư mục hay rà soát một phần code; đừng dùng cho việc nhỏ làm ngay được. Tự chọn model cho việc con khi cần năng lực khác hẳn (ví dụ phân tích ảnh cần model thị giác): truyền model=<id trong danh sách model khả dụng ở ngữ cảnh hệ thống>; bỏ trống thì subagent dùng cùng model với bạn.",
+    description: "Mở một lượt agent con độc lập để làm một nhiệm vụ con khép kín, rồi trả kết quả tóm tắt về cho bạn. profile gồm build (được sửa), plan (chỉ phân tích), explore (chỉ tìm/đọc) và không cao hơn chế độ hiện tại. Dùng cho việc tách biệt rõ ràng như lập bản đồ thư mục hay rà soát một phần code; đừng dùng cho việc nhỏ làm ngay được. Tự chọn model cho việc con khi cần năng lực khác hẳn (ví dụ phân tích ảnh cần model thị giác): truyền model=<id trong danh sách model khả dụng ở ngữ cảnh hệ thống>; bỏ trống thì subagent dùng cùng model với bạn. Subagent con không có công cụ memory và không có công cụ question (chỉ lượt chính mới được ghi bộ nhớ bền vững và hỏi người dùng). Để chạy nhiều việc con độc lập cùng lúc, truyền tasks là mảng tối đa 3 phần tử {profile, task, model?} thay cho bộ ba profile/task/model đơn lẻ; các phần tử chạy song song và kết quả trả về theo từng phần tử.",
     parameters: {
       type: "object",
       properties: {
-        profile: { type: "string", enum: ["build", "plan", "explore"], description: "Chế độ của subagent" },
-        task: { type: "string", description: "Mô tả nhiệm vụ con đầy đủ, tự chứa (subagent không thấy hội thoại này)" },
+        profile: { type: "string", enum: ["build", "plan", "explore"], description: "Chế độ của subagent (chế độ đơn lẻ)" },
+        task: { type: "string", description: "Mô tả nhiệm vụ con đầy đủ, tự chứa (subagent không thấy hội thoại này) (chế độ đơn lẻ)" },
         model: { type: "string", description: "Tuỳ chọn: id model cho subagent khi việc con cần model khác (ví dụ model thị giác để phân tích ảnh). Chỉ dùng id trong danh sách model khả dụng ở ngữ cảnh hệ thống." },
+        tasks: {
+          type: "array",
+          maxItems: 3,
+          description: "Tuỳ chọn: tối đa 3 nhiệm vụ con chạy song song, mỗi phần tử gồm profile, task và model tuỳ chọn. Khi tasks hợp lệ (mảng không rỗng), bỏ qua profile/task/model đơn lẻ.",
+          items: {
+            type: "object",
+            properties: {
+              profile: { type: "string", enum: ["build", "plan", "explore"], description: "Chế độ của subagent con" },
+              task: { type: "string", description: "Mô tả nhiệm vụ con đầy đủ, tự chứa (subagent không thấy hội thoại này)" },
+              model: { type: "string", description: "Tuỳ chọn: id model cho phần tử này khi cần model khác. Chỉ dùng id trong danh sách model khả dụng ở ngữ cảnh hệ thống." },
+            },
+            required: ["profile", "task"],
+          },
+        },
       },
-      required: ["profile", "task"],
     },
   },
 };
@@ -195,6 +208,23 @@ const SKILL_TOOL = {
     name: "skill",
     description: "Nạp toàn bộ hướng dẫn của một skill theo id (danh sách skill có trong ngữ cảnh workspace). Dùng khi nhiệm vụ khớp với mô tả của skill. Id có thể là skill MCP dạng <server>:<skill>; với skill MCP có thể truyền thêm ref là đường dẫn file đi kèm để đọc file đó.",
     parameters: { type: "object", properties: { id: { type: "string", description: "Id của skill, ví dụ viet-hoa-code hoặc team:demo-skill" }, ref: { type: "string", description: "Chỉ cho skill MCP: đường dẫn file đi kèm cần đọc, ví dụ references/guide.md" } }, required: ["id"] },
+  },
+};
+const MEMORY_TOOL = {
+  type: "function",
+  function: {
+    name: "memory",
+    description: "Bộ nhớ bền vững: tự ghi nhớ hoặc đọc lại những điều bền vững về dự án và người dùng để các phiên sau dùng lại (quy ước, sở thích, quyết định lâu dài, thông tin dự án ổn định). Chỉ ghi điều thật sự bền vững; không ghi log tạm thời, tiến độ ngắn hạn hay dữ liệu suy đoán. Dùng action=read để đọc bộ nhớ hiện tại trước khi quyết định ghi.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["add", "replace", "remove", "read"], description: "add = thêm mục mới; replace = thay đoạn khớp oldText bằng content; remove = xoá đoạn khớp oldText; read = đọc bộ nhớ hiện tại" },
+        target: { type: "string", enum: ["memory", "user"], description: "memory = bộ nhớ về dự án (mặc định), user = bộ nhớ về người dùng" },
+        content: { type: "string", description: "Nội dung cần ghi thêm (action=add) hoặc nội dung thay thế (action=replace)" },
+        oldText: { type: "string", description: "Đoạn văn bản hiện có phải khớp chính xác để thay thế (action=replace) hoặc xoá (action=remove)" },
+      },
+      required: ["action"],
+    },
   },
 };
 
@@ -258,6 +288,7 @@ const META_BY_NAME = {
   webfetch: { toolsets: ["web"], profiles: ALL_PROFILES, readOnly: true },
   question: { toolsets: ["interaction"], profiles: ALL_PROFILES, depthZeroOnly: true },
   skill: { toolsets: ["skills"], profiles: ALL_PROFILES, readOnly: true },
+  memory: { toolsets: ["memory"], profiles: ALL_PROFILES, depthZeroOnly: true },
   subagent: { toolsets: ["delegation"], profiles: ALL_PROFILES, depthZeroOnly: true },
   edit: { toolsets: ["file"], profiles: BUILD_ONLY },
   write: { toolsets: ["file"], profiles: BUILD_ONLY },
@@ -273,7 +304,7 @@ const META_BY_NAME = {
 };
 
 const ALL_TOOL_DEFS = [
-  ...READ_TOOLS, WEB_SEARCH_TOOL, WEB_FETCH_TOOL, QUESTION_TOOL, SKILL_TOOL,
+  ...READ_TOOLS, WEB_SEARCH_TOOL, WEB_FETCH_TOOL, QUESTION_TOOL, SKILL_TOOL, MEMORY_TOOL,
   ...browserSvc.BROWSER_TOOLS, SUBAGENT_TOOL,
   ...EDIT_TOOLS, SHELL_TOOL, PATCH_TOOL, ...SHELL_JOB_TOOLS, ...WORKTREE_TOOLS, EXECUTE_TOOL,
 ];
