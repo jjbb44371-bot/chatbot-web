@@ -27,6 +27,7 @@ db.exec(`
     mode       TEXT NOT NULL DEFAULT 'ask',
     model      TEXT NOT NULL DEFAULT '',
     title      TEXT NOT NULL DEFAULT 'Phiên làm việc mới',
+    system_prompt TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
@@ -55,11 +56,13 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(status, run_at);
 `);
+// Migration cho database đã tồn tại: thêm cột đóng băng system prompt theo phiên
+try { db.exec("ALTER TABLE sessions ADD COLUMN system_prompt TEXT NOT NULL DEFAULT ''"); } catch {}
 
 const nowIso = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
 
 const stmtCreateSession = db.prepare(
-  "INSERT INTO sessions(id,user_id,username,workspace,profile,mode,model,title,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)"
+  "INSERT INTO sessions(id,user_id,username,workspace,profile,mode,model,title,system_prompt,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)"
 );
 const stmtGetSession = db.prepare("SELECT * FROM sessions WHERE id = ?");
 const stmtListSessions = db.prepare("SELECT * FROM sessions WHERE user_id = ? ORDER BY updated_at DESC");
@@ -72,11 +75,14 @@ const stmtInsertEvent = db.prepare(
 );
 const stmtListEvents = db.prepare("SELECT * FROM events WHERE session_id = ? ORDER BY id");
 
-function createSession({ userId, username, workspace, profile, mode, model, title }) {
+function createSession({ userId, username, workspace, profile, mode, model, title, systemPrompt }) {
   const id = crypto.randomUUID();
   const ts = nowIso();
-  stmtCreateSession.run(id, userId, username || "", workspace || "", profile || "build", mode || "ask", model || "", (title || "Phiên làm việc mới").slice(0, 80), ts, ts);
+  stmtCreateSession.run(id, userId, username || "", workspace || "", profile || "build", mode || "ask", model || "", (title || "Phiên làm việc mới").slice(0, 80), systemPrompt || "", ts, ts);
   return stmtGetSession.get(id);
+}
+function setSessionSystemPrompt(id, value) {
+  db.prepare("UPDATE sessions SET system_prompt = ? WHERE id = ?").run(String(value || ""), id);
 }
 function getSessionOwned(id, userId) {
   const s = stmtGetSession.get(id);
@@ -171,7 +177,7 @@ function dueSchedules(nowMs) {
 
 export {
   db, DB_PATH, nowIso,
-  createSession, getSessionOwned, listSessions, listEvents,
+  createSession, getSessionOwned, listSessions, listEvents, setSessionSystemPrompt,
   appendEvent, updateSessionMeta, setSessionTitleIfEmpty, renameSession, forkSession, deleteSession,
   createSchedule, listSchedules, resolveScheduleId, setScheduleStatus, deleteSchedule, dueSchedules,
 };

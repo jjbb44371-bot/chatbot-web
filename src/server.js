@@ -954,11 +954,16 @@ async function handleCodingChat(req, res) {
 
   codingDb.appendEvent(session.id, "text", { role: "user", content: task });
 
-  let system = [
-    buildCodingGuardrails(),
-    buildWorkspaceContext(workspaceRoot),
-    PROFILE_INSTRUCTIONS_CODING[profile],
-  ].filter(Boolean).join("\n\n");
+  // Đóng băng phần lõi system prompt theo phiên (kiểu Hermes): lần đầu thì
+  // dựng từ guardrails + ngữ cảnh workspace và lưu lại; các lượt sau dùng
+  // lại ảnh chụp đó để prompt ổn định. Chỉ thị profile (volatile) vẫn gắn
+  // theo lượt hiện tại ở cuối.
+  let frozenCore = session.system_prompt || "";
+  if (!frozenCore) {
+    frozenCore = [buildCodingGuardrails(), buildWorkspaceContext(workspaceRoot)].filter(Boolean).join("\n\n");
+    codingDb.setSessionSystemPrompt(session.id, frozenCore);
+  }
+  let system = (frozenCore + "\n\n" + PROFILE_INSTRUCTIONS_CODING[profile]).trim();
   try {
     const mcpSkills = await mcpClient.listMcpSkills();
     if (mcpSkills.length) {
@@ -1326,6 +1331,7 @@ const server = http.createServer(async (req, res) => {
         const summary = String(up.json?.choices?.[0]?.message?.content || "").trim();
         if (!summary) return sendJson(res, 502, { detail: "Không tóm tắt được lúc này" });
         codingDb.appendEvent(sid, "context_summary", { payload: { summary } });
+        codingDb.setSessionSystemPrompt(sid, ""); // lượt sau đóng băng lại prompt với ngữ cảnh mới sau khi nén
         return sendJson(res, 200, { summary });
       } catch {
         return sendJson(res, 502, { detail: "Không tóm tắt được lúc này" });

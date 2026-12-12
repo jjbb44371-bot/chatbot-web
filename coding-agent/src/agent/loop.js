@@ -18,6 +18,7 @@ import * as backgroundJobs from "../services/background-jobs.js";
 import * as skillsMod from "../services/skills.js";
 import * as mcpClient from "../services/mcp-client.js";
 import * as browserSvc from "../services/browser.js";
+import { toolsForProfile, isReadOnlyTool } from "./tool-registry.js";
 import * as providersSvc from "../services/providers.js";
 import { spawn as spawnChild } from "node:child_process";
 import readlineMod from "node:readline";
@@ -105,252 +106,8 @@ function waitApproval(id, signal, timeoutMs = 5 * 60 * 1000) {
   });
 }
 
-const READ_TOOL = {
-  type: "function",
-  function: {
-    name: "read",
-    description: "Đọc một file trong workspace kèm số dòng, hoặc liệt kê một thư mục nếu path là thư mục. Dùng offset/limit để đọc từng trang khi file dài.",
-    parameters: {
-      type: "object",
-      properties: {
-        path: { type: "string" },
-        offset: { type: "number", description: "Dòng bắt đầu (1-based)" },
-        limit: { type: "number", description: "Số dòng tối đa (mặc định 2000)" },
-      },
-      required: ["path"],
-    },
-  },
-};
-const GLOB_TOOL = {
-  type: "function",
-  function: {
-    name: "glob",
-    description: "Tìm các đường dẫn file khớp mẫu glob (ví dụ **/*.ts) trong workspace, trả về danh sách đường dẫn tương đối.",
-    parameters: {
-      type: "object",
-      properties: {
-        pattern: { type: "string", description: "Mẫu glob, ví dụ **/*.test.ts" },
-        path: { type: "string", description: "Thư mục con để tìm trong đó (mặc định gốc workspace)" },
-        hidden: { type: "boolean", description: "Có gồm cả file/thư mục ẩn (bắt đầu bằng .) hay không" },
-        limit: { type: "number", description: "Số kết quả tối đa (mặc định 100)" },
-      },
-      required: ["pattern"],
-    },
-  },
-};
-const GREP_TOOL = {
-  type: "function",
-  function: {
-    name: "grep",
-    description: "Tìm kiếm nội dung trong các file của workspace, trả về path:số dòng:nội dung.",
-    parameters: {
-      type: "object",
-      properties: {
-        pattern: { type: "string", description: "Mẫu regex, hoặc chuỗi nguyên văn nếu literal=true" },
-        path: { type: "string", description: "Thư mục con cần tìm (mặc định toàn workspace)" },
-        include: { type: "string", description: "Chỉ tìm trong file khớp mẫu glob này, ví dụ *.ts hoặc src/**/*.test.ts" },
-        literal: { type: "boolean", description: "true = tìm chuỗi nguyên văn, không phải regex" },
-        caseSensitive: { type: "boolean", description: "true = phân biệt hoa thường (mặc định không phân biệt)" },
-        limit: { type: "number", description: "Số dòng kết quả tối đa (mặc định 100)" },
-      },
-      required: ["pattern"],
-    },
-  },
-};
-const READ_TOOLS = [READ_TOOL, GLOB_TOOL, GREP_TOOL];
-const EDIT_TOOLS = [
-  {
-    type: "function",
-    function: {
-      name: "edit",
-      description: "Thay thế một đoạn văn bản trong file bằng newText. Mặc định oldText phải khớp đúng một lần duy nhất; đặt replaceAll=true để thay mọi vị trí khớp. Phải đọc file trước để lấy đúng oldText.",
-      parameters: {
-        type: "object",
-        properties: {
-          path: { type: "string" },
-          oldText: { type: "string" },
-          newText: { type: "string" },
-          replaceAll: { type: "boolean", description: "true = thay mọi vị trí khớp oldText" },
-        },
-        required: ["path", "oldText", "newText"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "write",
-      description: "Tạo file mới hoặc ghi đè toàn bộ file. Chỉ dùng khi cần tạo file mới hoặc thay toàn bộ nội dung ngắn.",
-      parameters: {
-        type: "object",
-        properties: { path: { type: "string" }, content: { type: "string" } },
-        required: ["path", "content"],
-      },
-    },
-  },
-];
-const SHELL_TOOL = {
-  type: "function",
-  function: {
-    name: "shell",
-    description: "Chạy lệnh trong workspace: kiểm tra (test, lint, check, git diff...), xoá file/thư mục theo yêu cầu người dùng (rm trong workspace — sẽ qua cổng duyệt theo chế độ quyền). Không dùng lệnh shell để sửa nội dung file — sửa file chỉ qua edit/write. Với lệnh chạy lâu (vài giây trở lên) hoặc khi người dùng muốn xem tiến trình trực tiếp, đặt background=true để nhận jobId ngay rồi theo dõi bằng shell_status; lệnh ngắn thì chạy chờ như thường.",
-    parameters: {
-      type: "object",
-      properties: {
-        command: { type: "string", description: "Tên chương trình, ví dụ npm" },
-        args: { type: "array", items: { type: "string" }, description: "Danh sách tham số, ví dụ [\"test\"]" },
-        workdir: { type: "string", description: "Thư mục con trong workspace để chạy lệnh (mặc định gốc workspace)" },
-        timeout: { type: "number", description: "Thời gian chờ tối đa theo mili giây (mặc định 120000, tối đa 600000)" },
-        background: { type: "boolean", description: "true = chạy nền, trả jobId ngay; xem tiến trình bằng shell_status, dừng bằng shell_kill, gửi dữ liệu tương tác bằng shell_write" },
-        pty: { type: "boolean", description: "true (mặc định) = chạy dưới PTY thật: chương trình thấy terminal thật (isatty, màu sắc, tương tác qua stdin); output được làm sạch mã ANSI. Đặt false để chạy qua pipe như trước" },
-      },
-      required: ["command"],
-    },
-  },
-};
+/* Định nghĩa toàn bộ công cụ nằm trong tool-registry.js (một chỗ khai báo). */
 
-const QUESTION_TOOL = {
-  type: "function",
-  function: {
-    name: "question",
-    description: "Hỏi người dùng một câu khi bạn thật sự cần họ chọn hướng đi (ví dụ chọn giữa hai cách làm có đánh đổi khác nhau). Hỏi ngắn gọn, kèm tối đa 4 lựa chọn cụ thể trong options; người dùng cũng có thể gõ câu trả lời tự do. Đừng lạm dụng: chỉ hỏi khi thiếu thông tin quyết định sẽ làm sai hướng.",
-    parameters: {
-      type: "object",
-      properties: {
-        question: { type: "string", description: "Câu hỏi gửi cho người dùng" },
-        options: { type: "array", items: { type: "string" }, description: "Các lựa chọn ngắn gọn cho người dùng bấm chọn (tối đa 4)" },
-      },
-      required: ["question"],
-    },
-  },
-};
-const PATCH_TOOL = {
-  type: "function",
-  function: {
-    name: "patch",
-    description: "Áp một bản vá nhiều file trong một lần gọi. Định dạng:\n*** Begin Patch\n*** Add File: <đường dẫn>\n+dòng mới\n*** Update File: <đường dẫn>\n@@\n dòng ngữ cảnh\n-dòng cũ\n+dòng mới\n*** Delete File: <đường dẫn>\n*** End Patch\nMỗi file vẫn phải nằm trong workspace; bản vá sẽ được duyệt một lần trước khi ghi.",
-    parameters: {
-      type: "object",
-      properties: { patch: { type: "string", description: "Toàn bộ nội dung bản vá theo định dạng trên" } },
-      required: ["patch"],
-    },
-  },
-};
-
-const SHELL_JOB_TOOLS = [
-  {
-    type: "function",
-    function: {
-      name: "shell_status",
-      description: "Xem trạng thái và output mới nhất của một lệnh shell đang chạy nền (theo jobId đã nhận).",
-      parameters: { type: "object", properties: { jobId: { type: "string" } }, required: ["jobId"] },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "shell_kill",
-      description: "Dừng một lệnh shell đang chạy nền (theo jobId). Chỉ dùng khi lệnh không còn cần thiết hoặc chạy quá lâu.",
-      parameters: { type: "object", properties: { jobId: { type: "string" } }, required: ["jobId"] },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "shell_write",
-      description: "Gửi dữ liệu vào stdin của một tiến trình shell đang chạy nền (theo jobId) — dùng để trả lời các câu hỏi tương tác của chương trình chạy dưới PTY. Kèm dấu xuống dòng trong input nếu chương trình chờ một dòng nhập.",
-      parameters: {
-        type: "object",
-        properties: {
-          jobId: { type: "string" },
-          input: { type: "string", description: "Dữ liệu gửi vào stdin của tiến trình" },
-        },
-        required: ["jobId", "input"],
-      },
-    },
-  },
-];
-const SUBAGENT_TOOL = {
-  type: "function",
-  function: {
-    name: "subagent",
-    description: "Mở một lượt agent con độc lập để làm một nhiệm vụ con khép kín, rồi trả kết quả tóm tắt về cho bạn. profile gồm build (được sửa), plan (chỉ phân tích), explore (chỉ tìm/đọc) và không cao hơn chế độ hiện tại. Dùng cho việc tách biệt rõ ràng như lập bản đồ thư mục hay rà soát một phần code; đừng dùng cho việc nhỏ làm ngay được. Tự chọn model cho việc con khi cần năng lực khác hẳn (ví dụ phân tích ảnh cần model thị giác): truyền model=<id trong danh sách model khả dụng ở ngữ cảnh hệ thống>; bỏ trống thì subagent dùng cùng model với bạn.",
-    parameters: {
-      type: "object",
-      properties: {
-        profile: { type: "string", enum: ["build", "plan", "explore"], description: "Chế độ của subagent" },
-        task: { type: "string", description: "Mô tả nhiệm vụ con đầy đủ, tự chứa (subagent không thấy hội thoại này)" },
-        model: { type: "string", description: "Tuỳ chọn: id model cho subagent khi việc con cần model khác (ví dụ model thị giác để phân tích ảnh). Chỉ dùng id trong danh sách model khả dụng ở ngữ cảnh hệ thống." },
-      },
-      required: ["profile", "task"],
-    },
-  },
-};
-const SKILL_TOOL = {
-  type: "function",
-  function: {
-    name: "skill",
-    description: "Nạp toàn bộ hướng dẫn của một skill theo id (danh sách skill có trong ngữ cảnh workspace). Dùng khi nhiệm vụ khớp với mô tả của skill. Id có thể là skill MCP dạng <server>:<skill>; với skill MCP có thể truyền thêm ref là đường dẫn file đi kèm để đọc file đó.",
-    parameters: { type: "object", properties: { id: { type: "string", description: "Id của skill, ví dụ viet-hoa-code hoặc team:demo-skill" }, ref: { type: "string", description: "Chỉ cho skill MCP: đường dẫn file đi kèm cần đọc, ví dụ references/guide.md" } }, required: ["id"] },
-  },
-};
-
-const WORKTREE_TOOLS = [
-  {
-    type: "function",
-    function: {
-      name: "worktree_create",
-      description: "Tạo một git worktree mới tại .worktrees/<name> từ HEAD hiện tại của workspace (chỉ khi workspace là git repo). Dùng khi cần làm việc song song tách biệt.",
-      parameters: { type: "object", properties: { name: { type: "string", description: "Tên ngắn gồm chữ/số/dấu . _ -, ví dụ tinh-chinh-login" } }, required: ["name"] },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "worktree_list",
-      description: "Liệt kê các git worktree của workspace.",
-      parameters: { type: "object", properties: {} },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "worktree_remove",
-      description: "Xoá một git worktree theo tên. Cần duyệt; đặt force=true khi chắc chắn muốn xoá kể cả khi còn thay đổi chưa commit.",
-      parameters: {
-        type: "object",
-        properties: {
-          name: { type: "string" },
-          force: { type: "boolean", description: "true = xoá bắt buộc kể cả khi còn thay đổi chưa commit (chỉ chạy sau khi đã duyệt)" },
-        },
-        required: ["name"],
-      },
-    },
-  },
-];
-
-const EXECUTE_TOOL = {
-  type: "function",
-  function: {
-    name: "execute",
-    description: "Chạy một đoạn JavaScript (thân hàm async) gọi các công cụ qua đối tượng tools: tools.read/glob/grep/edit/write/patch/shell/websearch/webfetch (mỗi hàm nhận object tham số giống công cụ tương ứng và trả về chuỗi kết quả). Dùng để chạy nhiều bước lặp/chọn lọc mà không nạp từng kết quả trung gian vào ngữ cảnh. Mẫu: const files = await tools.glob({pattern: '**/*.js'}); return files.split('\\n').length;  Không có require/process/fs/mạng trực tiếp; giá trị return là kết quả. Mọi lời gọi tools.* bên trong vẫn qua cổng quyền và duyệt như thường.",
-    parameters: {
-      type: "object",
-      properties: {
-        code: { type: "string", description: "Thân hàm async bằng JavaScript dùng đối tượng tools" },
-        timeout: { type: "number", description: "Thời gian chờ tối đa theo mili giây (mặc định 120000, tối đa 300000)" },
-      },
-      required: ["code"],
-    },
-  },
-};
-
-function toolsForProfile(profile, depth = 0) {
-  const base = [...READ_TOOLS, WEB_SEARCH_TOOL, WEB_FETCH_TOOL, QUESTION_TOOL, SKILL_TOOL, ...browserSvc.BROWSER_TOOLS];
-  if (depth === 0) base.push(SUBAGENT_TOOL);
-  if (profile === "build") base.push(...EDIT_TOOLS, SHELL_TOOL, PATCH_TOOL, ...SHELL_JOB_TOOLS, ...WORKTREE_TOOLS, EXECUTE_TOOL);
-  return base;
-}
 
 function buildWorkspaceContext(rootReal) {
   const lines = [`Workspace: ${rootReal}`];
@@ -570,7 +327,7 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
   // giác dự phòng khi đọc ảnh); mọi lượt gọi model đều dùng cặp hiện tại.
   let currentProvider = provider;
   let currentModel = model;
-  const tools = [...toolsForProfile(profile, depth)];
+  const tools = [...toolsForProfile(profile, depth, browserSvc.browserAvailable())];
   try { tools.push(...await mcpClient.getToolDefinitions()); } catch {}
   let finalText = null;
   let goalAttempt = 0;
@@ -581,6 +338,8 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
   let toolsDisabled = false;
   let doomKey = null;
   let doomCount = 0;
+  let emptyRetries = 0;
+  let overflowCompacted = false;
 
   const callModel = (withTools, msgs) => callChatNonStream({
     provider: currentProvider, apiKey, model: currentModel, messages: msgs,
@@ -598,6 +357,16 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
       const err = new Error(e.message); err.status = 502; throw err;
     }
     if (!res.ok) {
+      const looksOverflow = res.status === 400 && /context|token|too long|length/i.test(String(res.text || ""));
+      if (looksOverflow && !overflowCompacted) {
+        // Tràn ngữ cảnh: nén mạnh một lần (giữ đầu hệ thống + 8 tin cuối) rồi thử lại
+        overflowCompacted = true;
+        const headMsgs = messages[0]?.role === "system" ? [messages[0]] : [];
+        const tailMsgs = messages.slice(-8);
+        messages.length = 0;
+        messages.push(...headMsgs, ...tailMsgs);
+        continue;
+      }
       if (res.status === 400 && round === 0 && !toolsDisabled) {
         toolsDisabled = true; // model không hỗ trợ tools: thử lại không tools ở vòng sau
         continue;
@@ -609,6 +378,12 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
 
     if (!toolCalls.length) {
       finalText = stripToolMarkup(msg?.content || "");
+      if (!finalText.trim() && emptyRetries < 2) {
+        emptyRetries++;
+        messages.push({ role: "system", content: "Phản hồi trước của bạn trống. Hãy trả lời câu hỏi của người dùng ngay bây giờ dựa trên toàn bộ ngữ cảnh đã có, không gọi thêm công cụ." });
+        finalText = null;
+        continue;
+      }
       if (goal && goalAttempt < MAX_GOAL_ATTEMPTS) {
         goalAttempt++;
         const review = await reviewGoal({ provider: currentProvider, apiKey, model: currentModel, goal, finalText, signal });
@@ -649,7 +424,10 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
       if (fallbackText) emit({ type: "text.delta", text: fallbackText + "\n\n" });
     }
 
-    for (const tc of toolCalls) {
+    // Thực thi từng lời gọi công cụ. Các lệnh đọc liên tiếp được phép chạy
+    // song song (đã qua cổng quyền allow), còn lại chạy tuần tự; kết quả
+    // luôn ghép vào messages đúng thứ tự gốc của lời gọi.
+    const executeOneToolCall = async (tc) => {
       const toolName = tc.function?.name || "";
       const args = parseToolArgs(tc);
       const partId = `part_${crypto.randomUUID()}`;
@@ -795,6 +573,21 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
                       subModel = resolvedSub.modelId;
                       usedModelNote = resolvedSub.encodedId;
                     }
+                  } else if (!modelCanSeeImages(currentModel)) {
+                    // Việc con mang tính hình ảnh mà model hiện tại không nhìn
+                    // được: vòng lặp tự chọn model thị giác đã kiểm chứng cho
+                    // subagent, người dùng không cần nói gì thêm.
+                    const taskText = String(args?.task || "");
+                    const looksVisual = /\.(png|jpe?g|webp|gif)\b/i.test(taskText) || /ảnh|hình ảnh|\bimage\b|\bvision\b|nhìn/i.test(taskText);
+                    if (looksVisual && allowedModelIds.length) {
+                      const providers = await providersSvc.getConfiguredProviders().catch(() => []);
+                      const fb = providersSvc.selectAutoModel({ providers, allowed: new Set(allowedModelIds), needsVision: true, needsTools: true });
+                      if (fb?.provider && fb?.modelId) {
+                        subProvider = fb.provider;
+                        subModel = fb.modelId;
+                        usedModelNote = fb.encodedId;
+                      }
+                    }
                   }
                   const sub = await runAgent({
                     provider: subProvider, apiKey, model: subModel, workspaceRoot, profile: subProfile, permissionMode,
@@ -852,20 +645,45 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
           resultText = `File ảnh ${args.path} tồn tại nhưng model hiện tại (${currentModel}) không đọc được ảnh trực tiếp. Hãy nói rõ giới hạn này với người dùng thay vì đoán nội dung ảnh.`;
         }
       }
-      messages.push({ role: "tool", tool_call_id: tc.id, content: resultText.slice(0, 12000) });
-      if (imagePart) {
+      return { tc, partBase, resultText, status, diff, toolJobId, imagePart };
+    };
+    const commitToolOutcome = (o) => {
+      messages.push({ role: "tool", tool_call_id: o.tc.id, content: o.resultText.slice(0, 12000) });
+      if (o.imagePart) {
         messages.push({
           role: "user",
           content: [
-            { type: "text", text: `Ảnh trong file ${imagePart.path} (hãy quan sát và dùng cho nhiệm vụ):` },
-            { type: "image_url", image_url: { url: `data:${imagePart.mime};base64,${imagePart.b64}` } },
+            { type: "text", text: `Ảnh trong file ${o.imagePart.path} (hãy quan sát và dùng cho nhiệm vụ):` },
+            { type: "image_url", image_url: { url: `data:${o.imagePart.mime};base64,${o.imagePart.b64}` } },
           ],
         });
       }
       emit({
         type: "tool.update",
-        part: { ...partBase, status, output: resultText.slice(0, 8000), ...(diff ? { diff } : {}), ...(toolJobId ? { jobId: toolJobId } : {}) },
+        part: { ...o.partBase, status: o.status, output: o.resultText.slice(0, 8000), ...(o.diff ? { diff: o.diff } : {}), ...(o.toolJobId ? { jobId: o.toolJobId } : {}) },
       });
+    };
+    const isParallelReadCall = (tc) => {
+      const name = tc.function?.name || "";
+      if (!isReadOnlyTool(name)) return false;
+      try {
+        const a = parseToolArgs(tc);
+        const perm = mcpClient.isMcpTool(name)
+          ? mcpClient.permissionFor(name, permissionMode)
+          : evaluatePermission(name, a, { profile, mode: permissionMode, workspaceRoot });
+        return perm?.effect === "allow";
+      } catch { return false; }
+    };
+    let callIndex = 0;
+    while (callIndex < toolCalls.length) {
+      if (isParallelReadCall(toolCalls[callIndex])) {
+        const run = [];
+        while (callIndex < toolCalls.length && isParallelReadCall(toolCalls[callIndex])) run.push(toolCalls[callIndex++]);
+        const outcomes = await Promise.all(run.map((tc) => executeOneToolCall(tc)));
+        for (const o of outcomes) commitToolOutcome(o);
+      } else {
+        commitToolOutcome(await executeOneToolCall(toolCalls[callIndex++]));
+      }
     }
   }
 
