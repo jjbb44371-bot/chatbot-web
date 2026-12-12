@@ -1,0 +1,26 @@
+# Bí mật & dữ liệu cục bộ — tuyệt đối không commit
+.env
+.env.*
+!.env.example
+data/
+coding-agent/data/
+node_modules/
+
+# Database runtime (SQLite) và file WAL kèm theo
+*.db
+*.db-shm
+*.db-wal
+
+# Log, cache, file tạm và file hệ điều hành
+*.log
+__pycache__/
+.archify/
+.DS_Store
+*.tmp
+*.swp
+
+# Worktree thử nghiệm của coding-agent (tạo động khi chạy)
+coding-agent/workspace/.worktrees/
+
+# Quy tắc làm việc nội bộ của dự án — giữ cục bộ, không đưa lên repo công khai
+AGENTS.md

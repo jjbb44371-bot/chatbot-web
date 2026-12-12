@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Coding Agent — Trợ lý lập trình AI</title>
+<meta name="description" content="Coding agent tự xây từ đầu: đọc, tìm, sửa code và chạy kiểm tra trong workspace bạn chọn, có cổng duyệt theo 3 chế độ quyền.">
+<link rel="stylesheet" href="code.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%2376B900'/><text x='50' y='68' font-size='42' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'>&lt;/&gt;</text></svg>">
+</head>
+<body>
+<header class="topbar">
+  <a id="backToChat" class="btn btn-ghost btn-sm" href="/">← Chatbot</a>
+  <div class="topbar-title">
+    <strong>Coding Agent</strong>
+    <span id="statusText">Đang kết nối…</span>
+  </div>
+  <span id="userChip" class="user-chip" style="display:none"></span>
+  <button id="logoutBtn" class="btn btn-ghost btn-sm" type="button" style="display:none">Đăng xuất</button>
+</header>
+
+<!-- Đăng nhập dùng chung tài khoản với chatbot -->
+<section id="loginView" class="login-wrap">
+  <form id="loginForm" class="login-card">
+    <h2>Đăng nhập để dùng Coding Agent</h2>
+    <p class="login-sub">Dùng chung tên đăng nhập và mật khẩu với chatbot. Phiên làm việc và lịch sử sẽ được lưu riêng theo tài khoản của bạn.</p>
+    <label class="field">
+      <span>Tên đăng nhập</span>
+      <input type="text" id="loginUsername" autocomplete="username" placeholder="3–32 ký tự: chữ, số, dấu . _ -" spellcheck="false">
+    </label>
+    <label class="field">
+      <span>Mật khẩu</span>
+      <input type="password" id="loginPassword" autocomplete="current-password" placeholder="Tối thiểu 8 ký tự">
+    </label>
+    <p id="loginError" class="auth-error" style="display:none"></p>
+    <button id="loginSubmit" class="btn btn-primary login-submit" type="submit">Đăng nhập</button>
+    <p class="login-note">Chưa có tài khoản? Đăng ký ở trang <a id="chatLinkForRegister" href="http://127.0.0.1:8080/" target="_blank" rel="noopener">chatbot</a> (mục Đăng nhập → Đăng ký) rồi quay lại đây.</p>
+  </form>
+</section>
+
+<!-- Bàn làm việc -->
+<section id="workbenchView" style="display:none">
+  <div class="controls card">
+    <label class="field grow">
+      <span>Thư mục workspace</span>
+      <input type="text" id="workspaceInput" value="workspace/sample-app" spellcheck="false">
+    </label>
+    <label class="field">
+      <span>Chế độ làm việc</span>
+      <select id="profileSelect">
+        <option value="build">Build — sửa code</option>
+        <option value="plan">Plan — chỉ phân tích</option>
+        <option value="explore">Explore — chỉ tìm/đọc</option>
+      </select>
+    </label>
+    <label class="field">
+      <span>Quyền hạn</span>
+      <select id="modeSelect">
+        <option value="ask">Hỏi trước</option>
+        <option value="auto">Tự động có chặn</option>
+        <option value="accept">Chấp nhận tất cả</option>
+      </select>
+    </label>
+    <label class="field">
+      <span>Model</span>
+      <div class="mp-wrap" id="modelPickerWrap">
+        <button type="button" id="modelPickerBtn" class="mp-btn"><span id="modelPickerLabel">Đang tải model…</span><span class="mp-caret">▾</span></button>
+        <div id="modelPickerPanel" class="mp-panel" style="display:none">
+          <input id="modelSearch" class="mp-search" type="text" placeholder="Tìm model…" autocomplete="off">
+          <div id="modelPickerList" class="mp-list"></div>
+        </div>
+      </div>
+      <select id="modelSelect" style="display:none"></select>
+    </label>
+  </div>
+  <p id="modeWarning" class="mode-warning" style="display:none">⚠ Chế độ “Chấp nhận tất cả”: agent tự sửa file và chạy lệnh mà không hỏi. Chỉ dùng trong thư mục bạn tin tưởng.</p>
+
+  <div class="layout">
+    <aside class="sessions-pane">
+      <button id="newSessionBtn" class="btn btn-primary btn-sm" type="button">＋ Phiên làm việc mới</button>
+      <div id="sessionList" class="session-list"></div>
+    </aside>
+
+    <main class="chat-pane">
+      <section id="timeline" class="timeline"></section>
+      <div id="filePalette" class="command-palette" style="display:none"></div>
+      <div id="commandPalette" class="command-palette" style="display:none"></div>
+      <form id="composerForm" class="composer-box">
+        <textarea id="taskInput" rows="2" placeholder="Mô tả nhiệm vụ lập trình… (Enter để gửi, Shift+Enter để xuống dòng)"></textarea>
+        <div class="composer-toolbar">
+          <span class="composer-hint">Agent sẽ đọc code, sửa theo diff được duyệt và tự chạy kiểm tra</span>
+          <button id="openCommandsBtn" type="button" class="btn btn-ghost btn-sm">Lệnh /</button>
+        <span class="composer-spacer"></span>
+          <button id="stopBtn" class="btn btn-danger" type="button" style="display:none">Dừng</button>
+          <button id="sendBtn" class="btn btn-primary" type="submit">Gửi ➤</button>
+        </div>
+      </form>
+      <p class="composer-note">Trí tuệ nhân tạo có thể sai, vui lòng kiểm tra lại.</p>
+    </main>
+  </div>
+</section>
+
+<script src="code.js"></script>
+</body>
+</html>

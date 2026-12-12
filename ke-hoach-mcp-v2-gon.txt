@@ -1,0 +1,88 @@
+KẾ HOẠCH: NÂNG MCP CLIENT LÊN SDK v2 (bản gọn)
+
+Bản này chỉ nêu mục tiêu, quy tắc và tiêu chí hoàn thành. Cách làm cụ thể do người
+thực thi tự chọn trong phạm vi quy tắc.
+
+
+1. MỤC TIÊU
+
+- Thay @modelcontextprotocol/sdk (v1) bằng @modelcontextprotocol/client (v2) trong
+  coding-agent/src/services/mcp-client.js.
+- Hành vi với người dùng giữ nguyên: tên công cụ <server>_<tool>, cổng quyền, cấu trúc
+  mcp.json, định dạng kết quả.
+- Trạng thái mỗi server hiển thị thêm era giao thức (modern hoặc legacy).
+
+
+2. QUY TẮC BẮT BUỘC
+
+2.1  Dependency là "@modelcontextprotocol/client": "^2.3.0". Tuyệt đối không dùng
+     bản 2.0.0 đến 2.2.0 (rò rỉ header và body khi server redirect sang origin khác).
+     package-lock.json phải khớp.
+2.2  Không khai zod làm dependency trực tiếp. Không khai @modelcontextprotocol/server
+     trong dependencies chính thức (chỉ dùng cho fixture ngoài dự án).
+2.3  Client đặt đàm phán "auto". Chỉ pin cứng 2026-07-28 cho server nào khai báo rõ.
+2.4  Header tĩnh giữ nguyên cơ chế requestInit.headers và env:TEN_BIEN. Bí mật không
+     được xuất hiện trong mcp.json, mã nguồn, log, lỗi hay báo cáo.
+2.5  Môi trường tiến trình con stdio giữ nguyên phạm vi hiện tại (PATH + biến khai
+     trong config). Không truyền toàn bộ process.env.
+2.6  Không viết nhánh authProvider/OAuth trong đợt này.
+2.7  Mọi tên API, tuỳ chọn, kiểu dữ liệu dùng trong mã phải được xác nhận trong file
+     .d.ts của bản đã cài. Không đoán. Tuỳ chọn chống redirect chéo origin chỉ dùng
+     nếu có trong .d.ts; nếu không có, lớp bảo vệ là việc ghim >= 2.3.0.
+2.8  Cài đặt theo cách đã chốt cho môi trường FUSE (cài ở thư mục tạm rồi chép
+     node_modules). Sửa tay phần import, không chạy codemod trong thư mục dự án
+     (codemod cũng sửa package.json).
+2.9  Không sửa cổng quyền, thẻ duyệt hay file nằm ngoài phạm vi trừ khi bắt buộc, và
+     phải ghi rõ trong báo cáo.
+2.10 Chỉ gỡ SDK v1 sau khi các tiêu chí ở mục 4 từ (a) đến (f) đã đạt.
+
+
+3. ĐIỀU ĐÃ BIẾT TỪ TÀI LIỆU V2 (người thực thi vẫn phải đối chiếu .d.ts)
+
+- Client và StreamableHTTPClientTransport import từ root @modelcontextprotocol/client.
+  StdioClientTransport import từ @modelcontextprotocol/client/stdio (không có ở root).
+- Client không đặt versionNegotiation thì chỉ nói giao thức 2025.
+- callTool() không còn tham số schema kết quả; nếu mã hiện tại có truyền thì bỏ.
+- listTools() không truyền cursor sẽ tự đi hết các trang (từ 2.2.0). Truyền {cursor}
+  thì chỉ lấy một trang.
+- Validator outputSchema chạy lười: lỗi schema có thể xuất hiện lúc callTool thay vì
+  lúc listTools.
+- Một số lỗi từ server v2 là lỗi JSON-RPC thay vì kết quả isError, nên client có thể
+  nhận ngoại lệ. Hàm format kết quả phải xử lý cả hai trường hợp.
+- Era modern không có kênh để server gửi yêu cầu ngược cho client. Cần kiểm tra mã
+  dự án có dựa vào kênh đó không.
+- Tài liệu có dấu hiệu tuỳ chọn expectedIssuer của các provider OAuth máy-tới-máy đã bị
+  đánh dấu deprecated ở bản 2.2.0. Khi nào làm OAuth phải xác minh lại, không dựa
+  vào cấu trúc khối oauth nêu trong bản kế hoạch trước.
+
+
+4. TIÊU CHÍ HOÀN THÀNH (mỗi mục cần bằng chứng thật)
+
+(a) npm ls cho thấy client thuộc ^2.3.0; zod không nằm trong dependencies trực tiếp.
+(b) npm run check thành công.
+(c) Fixture stdio: kết nối được, gọi công cụ đúng kết quả.
+(d) Fixture HTTP: công cụ nhận đúng header đã cấu hình, kể cả header env:. Biến env
+    thiếu cho kết quả khớp hành vi hiện tại (quan sát thực tế, không giả định).
+(e) Server legacy 2025 (fixture dùng v1 trong thư mục riêng) cho era legacy; server v2
+    cho era modern; cả hai gọi được công cụ.
+(f) GET /api/coding/mcp/status hiển thị transport và era, không lộ bí mật. Một lượt
+    agent gọi công cụ MCP thật qua cổng quyền, cả nhánh duyệt lẫn từ chối.
+(g) Không còn import @modelcontextprotocol/sdk trong mã; package.json và lockfile sạch.
+(h) AGENTS.md (hoặc tài liệu tương đương) ghi: phiên bản SDK, ràng buộc >= 2.3.0,
+    quy tắc bí mật, OAuth đang hoãn.
+
+
+5. QUAY LUI
+
+Trước khi sửa phải có bản sao khôi phục được của coding-agent/, package.json,
+package-lock.json và node_modules. Nếu có tiêu chí thất bại không sửa được trong phạm
+vi quy tắc thì khôi phục từ bản sao và báo cáo.
+
+
+6. BÁO CÁO KHI XONG
+
+- Kết quả đối chiếu .d.ts cho từng mục ở phần 3, kèm file và tên khai báo đã thấy.
+- Bảng đạt/không đạt/không kiểm thử được cho (a) đến (h), kèm bằng chứng.
+- Danh sách file đã đổi và lý do; mọi điểm khác với kế hoạch này.
+- Thời gian nạp SDK đo thực tế trên đĩa FUSE.
+- Xác nhận không có bí mật trong báo cáo, log hay mã.

@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chatbot AI — NVIDIA NIM</title>
+<meta name="description" content="Chatbot AI full-stack: tin nhắn đi từ trình duyệt qua máy chủ Node.js rồi mới tới model NVIDIA — API key chỉ nằm phía máy chủ.">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%2376B900'/><text x='50' y='68' font-size='52' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'>AI</text></svg>">
+</head>
+<body>
+<div class="app">
+  <!-- Sidebar cài đặt -->
+  <aside id="sidebar" class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">AI</div>
+      <div>
+        <strong>Chatbot AI</strong>
+        <span>NVIDIA NIM API</span>
+      </div>
+    </div>
+
+    <div class="field">
+      <span>Phong cách trả lời</span>
+      <select id="styleSelect" aria-label="Chọn phong cách trả lời">
+        <option value="friendly">Hài hước, thân thiện</option>
+        <option value="professional">Chuyên nghiệp, nghiêm túc</option>
+        <option value="direct">Thẳng thắn, ngắn gọn</option>
+        <option value="custom">Tùy chỉnh…</option>
+      </select>
+      <small>Ba mức cố định là ba tính cách có sẵn; mức “Tùy chỉnh” cho thêm hướng dẫn của bạn ở ô bên dưới.</small>
+    </div>
+
+    <div class="field" id="customField" style="display:none">
+      <span>Hướng dẫn tùy chỉnh của bạn</span>
+      <textarea id="customInstruction" rows="3" maxlength="1000" placeholder="Ví dụ: trả lời ngắn gọn, dùng gạch đầu dòng, xưng hô thân mật…"></textarea>
+      <small>Phần này chỉ thêm vào sau quy tắc hệ thống của máy chủ, không ghi đè được các quy tắc đó.</small>
+    </div>
+
+    <div class="sidebar-actions">
+      <button id="clearBtn" class="btn btn-ghost" type="button">Xoá đoạn chat</button>
+      <button id="exportBtn" class="btn btn-ghost" type="button">Xuất .txt</button>
+    </div>
+
+    <a id="codeEntryBtn" class="btn btn-ghost btn-sm code-entry" href="/code.html">Code — Coding Agent</a>
+
+    <div class="field">
+      <span>Đoạn chat đã lưu trên server</span>
+      <button type="button" id="newChatBtn" class="btn btn-primary btn-sm">＋ Đoạn chat mới</button>
+      <div id="sessionList" class="session-list">
+        <p class="note">Mở chatbot qua server (<code>node server.js</code>) để xem danh sách đoạn chat đã lưu trong CSDL.</p>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Khung chat -->
+  <main class="chat-main">
+    <header class="topbar">
+      <button id="menuBtn" class="icon-btn" type="button" aria-label="Mở cài đặt">☰</button>
+      <div class="topbar-title">
+        <strong>Trợ lý AI tổng quát</strong>
+        <span id="statusText">Đang kết nối tới máy chủ Node.js…</span>
+      </div>
+      <div class="topbar-right">
+        <button id="authBtn" class="btn btn-ghost btn-sm auth-btn" type="button">Đăng nhập</button>
+        <span id="userChip" class="user-chip" style="display:none"></span>
+        <button id="logoutBtn" class="btn btn-ghost btn-sm auth-btn" type="button" style="display:none">Đăng xuất</button>
+        <button id="themeBtn" class="icon-btn" type="button" aria-label="Đổi giao diện sáng/tối" title="Sáng / tối">◐</button>
+      </div>
+    </header>
+
+    <section id="messages" class="messages" aria-live="polite"></section>
+
+    <div id="suggestions" class="suggestions"></div>
+
+    <div id="attachPreview" class="attach-preview" aria-label="File đính kèm"></div>
+
+    <form id="chatForm" class="composer-box">
+      <textarea id="input" rows="1" placeholder="Nhập tin nhắn… (Enter để gửi, Shift+Enter để xuống dòng)"></textarea>
+      <div class="composer-toolbar">
+        <button id="attachBtn" type="button" class="icon-btn attach-btn" title="Đính kèm ảnh hoặc tài liệu" aria-label="Đính kèm ảnh hoặc tài liệu">+</button>
+        <input type="file" id="fileInput" multiple hidden accept="image/*,.pdf,.txt,.md,.csv,.json,.log,.js,.ts,.py,.java,.c,.cpp,.h,.html,.css,.xml,.yaml,.yml,.tex,.rtf">
+        <div class="model-picker" id="modelPicker">
+          <button id="modelPickerBtn" class="model-picker-btn" type="button" aria-haspopup="listbox" aria-expanded="false" title="Chọn model">
+            <span id="modelPickerLabel" class="model-picker-label">MiniMax M3.1 Flash</span>
+            <span class="model-chevron" aria-hidden="true">▾</span>
+          </button>
+          <div id="modelMenu" class="model-menu" role="listbox" style="display:none"></div>
+          <select id="modelSelect" class="visually-hidden" aria-label="Chọn model" tabindex="-1">
+            <option value="minimaxai/minimax-m3.1-flash">MiniMax M3.1 Flash</option>
+            <option value="nvidia/nemotron-3.5-super-vl-120b-a12b">Nemotron VL — xem ảnh</option>
+            <option value="thinkingmachines/inkling-2-small">Inkling 2 Small — xem ảnh</option>
+            <option value="nvidia/nemotron-3.5-lightning-30b-a3b">Nemotron 3.5 Lightning</option>
+            <option value="google/gemma-3-12b-it">Gemma 3 12B</option>
+            <option value="google/gemma-3-4b-it">Gemma 3 4B</option>
+            <option value="z-ai/glm-5.3-flash">GLM 5.3 Flash</option>
+            <option value="nvidia/nemotron-3.5-bolt-e4b">Nemotron Bolt 4B</option>
+            <option value="stepfun-ai/step-5-preview">Step 5 Preview</option>
+            <option value="thinkingmachines/inkling-2-mini">Inkling 2 Mini</option>
+            <option value="poolside/laguna-xs-2.1">Laguna XS — code</option>
+            <option value="mistralai/mistral-large-4-1t-a52b">Mistral Large 4</option>
+          </select>
+        </div>
+        <button id="fetchModelsBtn" class="icon-btn sm" type="button" title="Cập nhật danh sách model mới nhất từ NVIDIA" aria-label="Cập nhật danh sách model">↻</button>
+        <button id="deepThinkBtn" class="btn btn-ghost btn-sm deep-btn" type="button" aria-pressed="false" title="Suy luận sâu — chỉ dành cho tài khoản đã đăng nhập"><span class="deep-icon" aria-hidden="true">✦</span><span class="deep-label">Suy luận sâu</span></button>
+        <button id="webSearchBtn" class="btn btn-ghost btn-sm deep-btn" type="button" aria-pressed="false" title="Tìm kiếm trên web khi cần thông tin mới nhất — chỉ dành cho tài khoản đã đăng nhập"><span class="deep-icon" aria-hidden="true">⌕</span><span class="deep-label web-label">Tìm kiếm</span></button>
+        <span class="composer-spacer"></span>
+        <button id="stopBtn" class="btn btn-danger" type="button" style="display:none">Dừng</button>
+        <button id="sendBtn" class="btn btn-primary" type="submit"><span class="send-label">Gửi</span> ➤</button>
+      </div>
+    </form>
+    <p class="composer-note">Trí tuệ nhân tạo có thể sai, vui lòng kiểm tra lại.</p>
+  </main>
+</div>
+
+<div id="authModal" class="auth-modal" style="display:none">
+  <div class="auth-card" role="dialog" aria-modal="true" aria-label="Đăng nhập hoặc đăng ký">
+    <button id="authClose" class="icon-btn auth-close" type="button" aria-label="Đóng">×</button>
+    <h2 id="authTitle">Đăng nhập</h2>
+    <p class="auth-sub">Đăng nhập để lưu đoạn chat và xem lại lịch sử. Không đăng nhập vẫn chat được, nhưng cuộc trò chuyện sẽ không được lưu.</p>
+    <div class="auth-tabs">
+      <button id="tabLogin" class="btn btn-primary auth-tab" type="button">Đăng nhập</button>
+      <button id="tabRegister" class="btn btn-ghost auth-tab" type="button">Đăng ký</button>
+    </div>
+    <form id="authForm">
+      <label class="field">
+        <span>Tên đăng nhập</span>
+        <input type="text" id="authUsername" autocomplete="username" placeholder="3–32 ký tự: chữ, số, dấu . _ -" spellcheck="false">
+      </label>
+      <label class="field">
+        <span>Mật khẩu</span>
+        <input type="password" id="authPassword" autocomplete="current-password" placeholder="Tối thiểu 8 ký tự">
+      </label>
+      <p id="authError" class="auth-error" style="display:none"></p>
+      <button id="authSubmit" class="btn btn-primary auth-submit" type="submit">Đăng nhập</button>
+    </form>
+  </div>
+</div>
+
+<div id="overlay" class="overlay"></div>
+<script src="app.js"></script>
+</body>
+</html>
