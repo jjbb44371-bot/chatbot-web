@@ -1,0 +1,319 @@
+# AGENTS.md — Working Rules for the AI Chatbot Project
+
+> This file records the rules established by the project owner during
+> development. Any agent (human or AI) modifying code in this directory
+> **must follow these rules**. If a newer user request conflicts with
+> this file, the newest request in the conversation takes precedence —
+> and this file should be updated to stay in sync.
+
+## 1. Project Context
+
+- A full-stack AI chatbot lives in the `chatbot-web/` directory, together
+  with its coding agent: the coding agent's core lives in the separate
+  `coding-agent/` folder (agent loop/tools/security/services + its own
+  `data/coding.db`) but runs **inside this single server process** —
+  page `/code.html`, API `/api/coding/*`, shared account login. There is
+  no second server or port to run for it; do not add one.
+- Stack: **Node.js ≥ 22** with ES modules (`"type": "module"` in
+  `package.json`; server-side code uses `import`/`export`, relative
+  imports carry explicit `.js` extensions) (backend `src/server.js`, static frontend in
+  `public/`), SQLite
+  via the built-in `node:sqlite`, and the **dotenv** library for `.env`
+  configuration. External npm dependencies are intentionally minimal.
+  Library-backed pieces (chosen per tool, mirroring what OpenCode's
+  `@opencode/core` uses): `dotenv` everywhere; `@modelcontextprotocol/client`
+  (Anthropic's official MCP SDK, **v2 split package**, pinned `^2.3.0` —
+  versions 2.0.0–2.2.0 are banned because they leaked custom headers and
+  request bodies on cross-origin redirects; the lockfile pins the exact
+  tested tree) used ONLY for the MCP client in
+  `coding-agent/src/services/mcp-client.js` (MCP OAuth `authProvider` is
+  deliberately deferred until a real OAuth server needs connecting; static
+  headers via `env:` references are the norm); plus small pure-JS libraries
+  inside individual tools — `diff` (edit/patch previews), `picomatch`
+  (glob/grep include patterns), `gray-matter` (skill/command frontmatter),
+  `htmlparser2` (webfetch HTML→markdown), `pdfjs-dist` (PDF text, lazily
+  imported), and `@lydell/node-pty` (real PTY when its native addon loads;
+  falls back to util-linux `script` where FUSE blocks native addons). The
+  agent loop, permission gate, and tool orchestration remain hand-written.
+- Project layout: `public/` = static frontend (the only part served
+  to browsers), `src/` = backend (entry `src/server.js`; guardrails in
+  `src/security/`, search/attachments in `src/services/`), `data/` =
+  runtime SQLite + uploads (gitignored, never served). Put new backend
+  code in the appropriate `src/` module instead of growing the entry
+  file indefinitely.
+- **Python is not used** in this project (fully replaced by Node.js).
+- AI models are called via the NVIDIA NIM API
+  (`https://integrate.api.nvidia.com/v1`, OpenAI-compatible Chat
+  Completions, streamed over SSE).
+- The project is **in the development phase and has not yet gone live**
+  (no production deployment).
+
+## 2. Startup Rules (CRITICAL)
+
+- **Default: the server runs in development mode.** Whenever the server
+  should be running and the user has not said otherwise, use
+  `npm run dev` (`node --watch server.js` — auto-restarts on code
+  changes, convenient for development). "Default" means: if the user
+  says nothing about how to run it, run `npm run dev`.
+- **Only when the user explicitly says "start"** (that keyword) should
+  the server be run with `npm run start` instead. Never use
+  `npm run start` as the default during development; it is reserved
+  for the eventual production deployment.
+- Never run `dev` and `start` at the same time (they share port 8080).
+  Stop the previous process first — note that killing npm can leave an
+  orphaned child Node process (`node server.js`) still holding the
+  port: kill that child too and verify the port is free before
+  restarting.
+- Verify code correctness with `npm run check` — this does not require
+  running the server. A live test uses the default `npm run dev` server.
+
+## 3. Mandatory Message Flow (Do Not Break)
+
+Every message **must** go through exactly one path:
+
+```
+Browser → Node.js server (POST /api/chat/stream) → NVIDIA model → SSE streamed back to the browser
+```
+
+- The browser **never** calls NVIDIA directly, never contains an API
+  key, has no personal-key input field, and has no "direct" or local
+  "demo" mode.
+- Only the server may call NVIDIA, using the server-side configured key.
+- During streaming, the server persists both the user's message and the
+  assistant's reply to SQLite (`sessions`, `messages`, `attachments`,
+  `settings` tables in `chatbot.db`).
+- **Web-search agent loop (account-only):** when enabled by a signed-in
+  user, the server offers the model two tools — `web_search` and
+  `web_fetch`; the model decides whether to call them, the server
+  executes them, feeds the results back, and loops up to 3 tool rounds
+  before answering. Search providers are layered fallbacks: Tavily
+  (keyless mode without `TAVILY_API_KEY`, Bearer auth with one),
+  DuckDuckGo Lite, then Wikipedia. `web_fetch` reads one URL with
+  SSRF guards (private/internal addresses blocked, also after
+  redirects), a 2MB cap, and a 25s timeout.
+  Guests' `webSearch` requests are ignored server-side. Models that
+  reject the `tools` parameter fall back to normal streaming.
+
+## 4. API Keys & Secrets
+
+- The key lives only on the server: the `NVIDIA_API_KEY` environment
+  variable in the `.env` file at the project root (next to
+  `package.json`), loaded at startup by
+  the **dotenv** library (`dotenv.config()`).
+- **Never** read out, print, log, commit, or transmit the key anywhere.
+  Never ask the user to send a key through chat.
+- The real `.env` (already in `.gitignore`) contains the secret;
+  `.env.example` is only a template. `data/`, `node_modules/`, and
+  `chatbot.db*` are also gitignored.
+- **System prompts are server-side only — never expose them to the
+  browser** (not in the UI, not in served JS, not in API responses).
+  Owner-confirmed reason: if attackers can read the exact system-prompt
+  wording, they can craft targeted prompt-injection/jailbreak prompts
+  designed to bypass the guardrails written into it, rendering those
+  protections far less effective. The browser sends only the style key
+  (`friendly`/`professional`/`direct`/`custom`); the server resolves
+  the actual prompt and temperature. Hiding the prompt is one layer of
+  defense — it does not replace server-side validation and limits.
+- **Prompt hierarchy:** server-side guardrails are the root layer and
+  always take precedence. Style presets only set tone. The custom-level
+  user instruction is appended last, is subordinate to the guardrails,
+  and is length-capped (1,000 chars) and content-screened on the server
+  (adult/violent/illegal/jailbreak phrasing is rejected) — end users can
+  never edit the root prompt.
+- Guardrail/prompt wording is original to this project. Public leaked
+  system-prompt collections (e.g. `asgeirtj/system_prompts_leaks`) may
+  be read for structure and technique reference only — never copy their
+  text verbatim into this codebase.
+- **Accounts (optional for chatting, required for persistence):**
+  registration needs only a username + password (no email). Guests can
+  chat normally, but guest conversations are ephemeral — never stored
+  server-side, attachments are processed in memory only, and settings
+  are kept only in the browser. Account-only features: saved chat
+  history, server-synced settings, and stored attachment files.
+  Sessions and settings are strictly per-user; never expose one user's
+  data to another. Username/password validity rules (username 3–32
+  chars of `[A-Za-z0-9_.-]`; password 8–128 chars, not equal to the
+  username) are enforced **on both client and server** — the server is
+  the source of truth, so calling the API directly cannot bypass them.
+  Passwords are hashed with scrypt; auth uses bearer tokens.
+  Deep-thinking mode is account-only: the server ignores guests'
+  `deepThink` requests, while authenticated users get a larger token
+  budget, a deep-reasoning instruction appended after the guardrails,
+  and streamed reasoning shown collapsed above the reply.
+- Technical/administrative details (`.env` files, how to obtain a key,
+  which command to run, …) belong in the README and server logs only —
+  **never on the end-user UI**.
+
+## 5. UI Rules (Agreed — Do Not Add Clutter)
+
+Aim for a clean, familiar ChatGPT-like feel. No filler text.
+
+- **No initial greeting message.** Opening the page shows an empty chat
+  (only the suggested-prompt chips above the composer). Do not render a
+  welcome bubble on first load, on new-chat, on clear, or when opening
+  an empty saved session.
+- **No "Server status" block**, no processing-flow diagram/steps, and no
+  admin/API-key explanatory notes in the sidebar. The sidebar contains
+  only: settings (reply style — three fixed presets plus a custom
+  level; the system prompt itself is never displayed), clear/export actions,
+  and the saved-session list.
+- **The model picker lives in the composer toolbar**, beside the "+"
+  attach button (Claude-style boxed composer: text area on top, toolbar
+  below with attach, model picker, and send on the right) — always
+  visible without opening the menu. It is a custom dropdown menu (not
+  the browser-native select popup, which renders as an unstyled OS
+  list): a button showing the current model name, opening an upward
+  panel with a ✓ on the selected model. The "refresh model list" (↻)
+  button sits next to it in the same toolbar.
+- The only text under the composer is:
+  **"Trí tuệ nhân tạo có thể sai, vui lòng kiểm tra lại."**
+  (Vietnamese UI copy — keep it exactly; do not add other hint paragraphs.)
+- The entire UI is in Vietnamese and must remain responsive on phones.
+
+## 6. Error Reporting (ChatGPT-Style)
+
+- Error messages shown in chat must be **short and friendly**, written
+  for end users. Examples:
+  - Model unavailable: "Rất tiếc, model hiện không khả dụng. Bạn hãy
+    chọn một model khác rồi thử lại."
+  - Generic failure: "Đã xảy ra lỗi khi tạo phản hồi. Vui lòng thử lại
+    sau ít phút."
+  - Busy system: "Hệ thống đang bận. Vui lòng thử lại sau ít phút."
+  - Connection lost: "Không kết nối được máy chủ. Vui lòng kiểm tra lại
+    đường truyền rồi thử lại."
+- **Never** surface to the UI: HTTP status codes, `Function '…' Not
+  found for account '…'`, account/session IDs, raw upstream JSON, or
+  administrative instructions (editing `.env`, which command to run, …).
+  Technical details belong in server logs / API responses only.
+- Every error bubble carries a **"Thử lại" (Retry)** button that
+  re-sends the exact message and attachments that just failed.
+- Internal error classification (404/410, 422 image rejection, 429,
+  503, network errors) is used only to pick the right friendly wording
+  — never printed verbatim.
+
+## 7. Image & Document Attachments
+
+- A **"+" button** sits left of the composer (paste with Ctrl+V and
+  drag-and-drop are also supported): max 5 files, max 10MB per file.
+- Images: downscaled to at most 1568px in the browser, sent as
+  `image_url` parts; requires a vision-capable model. Text documents
+  (.txt/.md/.csv/.json/code…) are read as text in the browser (max
+  60,000 chars per file) and included in the prompt context. PDFs: the
+  original file is uploaded to the server, which extracts the text
+  layer and injects it into the context.
+- The server stores originals in `data/uploads/` (UUID filenames) with
+  metadata in the `attachments` table. Deleting a session also deletes
+  its files from disk. `data/` is never served statically over HTTP.
+- Reply length limit: `max_tokens = 4096` (1024 gets consumed by
+  reasoning models' thinking tokens and truncates answers mid-sentence).
+
+## 8. Model Selection
+
+- Default: `minimaxai/minimax-m3.1-flash` (verified working with the
+  current key). Verified vision-capable models:
+  `minimaxai/minimax-m3.1-flash`,
+  `nvidia/nemotron-3.5-super-vl-120b-a12b`, and
+  `thinkingmachines/inkling-2-small`.
+- NVIDIA **frequently retires models** (HTTP 410) and **some models
+  return 404 per account/key** even though they appear in the public
+  catalog — never assume a catalog model is callable. Use the refresh
+  button (`GET /api/models`) to fetch the current list instead of
+  hard-coding assumptions.
+- When adding models to the dropdown, keep display labels short (they
+  must fit the chat header on phones) with a brief qualifier where
+  useful (default / vision / code).
+- Model-list integrity: the server probes every catalog candidate with
+  a tiny completion; only models that respond successfully are listed
+  for users (cached 24h in the DB `model_health` key, refreshed via
+  authenticated `POST /api/models/probe`). Broken, retired, or
+  non-responding models are excluded — users should never have to
+  gamble on a dead model.
+- **No custom model entry.** Users may only pick from the predefined,
+  server-verified model list — there is no free-text model field. The
+  server enforces this independently of the client: any model name
+  outside the verified working list is rejected (`400
+  model_not_allowed`) on both the chat and settings APIs, so calling
+  the API directly cannot bypass it.
+
+## 9. Environment & Dependencies
+
+- The server binds to `127.0.0.1:8080` by default.
+- This runs on Android (FUSE-backed SD card storage): a direct
+  `npm install` into the project can fail when npm tries to create the
+  `.bin` symlink. Established workaround: install the package in a temp
+  directory, then copy `node_modules/` into the project
+  (`node_modules/dotenv` is already present in the project).
+- Every code change must pass `npm run check`.
+
+## 10. Working Style with the User
+
+- **Match the user's language.** If the user writes in English, reply
+  entirely in English; if they write in Vietnamese, reply entirely in
+  Vietnamese. Never mix languages within a single reply (proper nouns,
+  identifiers, file paths, commands, and code are exempt). Reply
+  concisely and directly; no filler and no unsolicited extra content.
+- Implement exactly what is asked. When the user says "remove X",
+  remove X entirely — markup, styles, and related JS — leaving no
+  remnants behind.
+- **Interactive question tool — opt-in only.** Use the native interactive
+  question/picker tool ONLY when the user explicitly asks for it in the
+  current message (e.g. says "công cụ tương tác"). In all other cases,
+  reply in plain text (state assumptions briefly and proceed; ask any
+  clarifying question as normal prose, never as picker options).
+- Running the server: default to `npm run dev`; use `npm run start`
+  only when the user explicitly says "start" — see Section 2. Never
+  deploy to production on your own.
+- **AGENTS.md is versioned and must be pushed.** This file is tracked in
+  git: whenever it is edited, commit it and push it together with the
+  related change. Never add AGENTS.md to `.gitignore` and never remove
+  it from the repository.
+
+## 11. Coding Agent Rules (merged — this section previously lived in `coding-agent/AGENTS.md`)
+
+- **Scope:** the coding agent lives in its own folder `chatbot-web/coding-agent/`
+  (its own source and its own database under `data/`), but runs inside the
+  chatbot server process on port 8080 (the `/code.html` page is served from
+  `public/`; `src/server.js` loads the coding-agent core and mounts the
+  `/api/coding/*` routes). It is entered from the **Code** item in the
+  chatbot settings and shares the **same account** as the chatbot (same
+  origin, so the login session in localStorage is shared; the single server
+  process authenticates via the chatbot `auth_tokens`/`users` tables). The
+  agent loop, permission gate, and tool execution are hand-written code in
+  this folder — no off-the-shelf agent framework.
+- **How the agent works:** a hand-written ReAct loop (model → tool call →
+  permission check → execute → observe → repeat), capped at 20 model
+  rounds, with identical-call loop detection (doom loop) and one forced
+  final-answer round when rounds run out.
+- **Tools:** `read` (file/directory/image/PDF), `glob`, `grep`, `edit`,
+  `write`, `patch`, `shell` (plus background jobs via
+  `shell_status`/`shell_kill`), `websearch`, `webfetch`, `question`,
+  `subagent`, `skill`, `execute`, `browser_*`, `worktree_*`, and the MCP
+  tools declared in `mcp.json` (stdio or Streamable HTTP transport). All of
+  them pass through the permission gate in
+  `coding-agent/src/agent/permissions.js`; `generate_image` is deliberately
+  not implemented.
+- **Permissions — the user's three modes:** (1) *Ask first* — every file
+  edit/command stops for per-action approval; (2) *Auto with blocks* —
+  automatic inside the workspace plus a check-command allowlist, anything
+  unfamiliar or destructive asks first, system-destroying commands are
+  hard-denied; (3) *Accept all* — fully automatic (including deletes inside
+  the workspace) with a danger warning on the UI, still hard-denying
+  system/root-destroying commands.
+- **Hard limits no mode can break:** never WRITE outside the chosen
+  workspace (blocks `../` and symlink escapes), never read/write secret
+  files (`.env…`), never reveal the system prompt. Reads *outside* the
+  workspace go through the approval gate instead: ask/auto show an
+  approve/deny card, accept-all reads without asking. Every file edit is
+  previewed as a diff first; a denial writes nothing. `shell` runs under a
+  real PTY by default (via util-linux `script`, ANSI-stripped output;
+  `pty:false` falls back to pipes) with its
+  cwd inside the workspace, a configurable timeout (600s cap), and capped
+  output; background jobs carry a jobId scoped to the owning account.
+- **Running & checking:** never start a second process/server for this
+  folder; default to `npm run dev` in the parent `chatbot-web/` folder
+  (only `npm run start` when the owner says "start" — see Section 2);
+  syntax-check with `npm run check` (already includes `coding-agent/src/`
+  and `public/code.js`). The sample workspace at
+  `coding-agent/workspace/sample-app/` (with a deliberately failing test)
+  is for exercising the agent; do not modify its files outside the scope of
+  a test task.
