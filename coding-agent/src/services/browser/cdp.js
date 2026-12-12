@@ -5,7 +5,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { spawn } from "node:child_process";
 import { SNAPSHOT_JS } from "./snapshot.js";
-import { findBrowserExecutable, detectEngines, getFreePort, sleep } from "./launch.js";
+import { findBrowserExecutable, detectEngines, getFreePort, sleep, assertPublicUrl } from "./launch.js";
 export class CdpBrowser {
   constructor(engineId) {
     this.engineId = engineId;
