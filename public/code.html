@@ -87,7 +87,26 @@
         <button id="sessionsToggleBtn" class="btn btn-ghost btn-sm" type="button" aria-expanded="true">☰ Phiên làm việc</button>
         <span id="currentSessionLabel" class="s-meta"></span>
       </div>
+      <div id="fileActivityBar" class="file-activity" style="display:none"><span class="fa-dot"></span><span id="fileActivityText"></span></div>
       <section id="timeline" class="timeline"></section>
+      <section id="previewPanel" class="preview-panel card" style="display:none">
+        <div class="preview-head">
+          <strong>Xem trước</strong>
+          <span id="previewUrlLabel" class="s-meta"></span>
+          <span class="composer-spacer"></span>
+          <button id="previewPickBtn" class="btn btn-ghost btn-sm" type="button">Chọn phần tử</button>
+          <button id="previewRefreshBtn" class="btn btn-ghost btn-sm" type="button">Tải lại</button>
+          <a id="previewOpenBtn" class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="#">Mở tab mới</a>
+          <button id="previewCloseBtn" class="btn btn-ghost btn-sm" type="button">Đóng</button>
+        </div>
+        <iframe id="previewFrame" class="preview-frame" title="Xem trước ứng dụng" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"></iframe>
+        <div id="previewCommentBar" class="preview-comment" style="display:none">
+          <span id="previewPickedChip" class="preview-chip"></span>
+          <input id="previewCommentInput" type="text" placeholder="Bình luận cho phần tử này…">
+          <button id="previewSendBtn" class="btn btn-primary btn-sm" type="button">Gửi cho agent</button>
+          <button id="previewCancelPickBtn" class="btn btn-ghost btn-sm" type="button">Huỷ</button>
+        </div>
+      </section>
       <div id="filePalette" class="command-palette" style="display:none"></div>
       <div id="commandPalette" class="command-palette" style="display:none"></div>
       <form id="composerForm" class="composer-box">

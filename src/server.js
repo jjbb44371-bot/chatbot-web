@@ -54,6 +54,7 @@ import matter from "gray-matter";
 /* Coding Agent: lõi nằm ở thư mục riêng coding-agent/ nhưng chạy CHUNG trong tiến trình này
    (một máy chủ duy nhất ở cổng 8080 phục vụ cả chatbot lẫn trang /code.html). */
 import * as codingDb from "../coding-agent/src/db.js";
+import * as codingMemory from "../coding-agent/src/services/memory.js";
 import { buildCodingGuardrails } from "../coding-agent/src/security/guardrails.js";
 import { runAgent, resolveApproval, resolveQuestion, buildWorkspaceContext } from "../coding-agent/src/agent/loop.js";
 
@@ -865,6 +866,12 @@ function discoverCodingCommands(workspaceRoot) {
   return [...byName.values()];
 }
 
+/* Script chọn phần tử tiêm vào trang xem trước qua proxy (cùng origin nên
+   khung cha đọc được lựa chọn): bật/tắt bằng postMessage từ bảng xem trước,
+   khi bật thì di chuột hiện viền xanh, chọn thì viền vàng và gửi thông tin
+   phần tử về khung cha. Kiểu cơ chế inspector của Bolt. */
+const PREVIEW_PICKER_SCRIPT = `(function(){if(window.__codingPicker)return;window.__codingPicker=true;var enabled=false,hover=null,selected=null,prevOutline="";function cssPath(el){var parts=[];var n=el;while(n&&n.nodeType===1&&n!==document.body){var p=n.tagName.toLowerCase();if(n.id){parts.unshift(p+"#"+CSS.escape(n.id));break;}var par=n.parentElement;if(par){var sibs=[].filter.call(par.children,function(c){return c.tagName===n.tagName;});if(sibs.length>1)p+=":nth-of-type("+(sibs.indexOf(n)+1)+")";}parts.unshift(p);n=par;}return parts.join(" > ");}function info(el){var r=el.getBoundingClientRect();return{tag:el.tagName.toLowerCase(),id:el.id||"",classes:String(el.className||"").split(/\\s+/).filter(Boolean).slice(0,4).join(" "),text:(el.innerText||"").trim().replace(/\\s+/g," ").slice(0,80),selector:cssPath(el),rect:{x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)}};}document.addEventListener("mouseover",function(e){if(!enabled)return;if(hover&&hover!==e.target)hover.style.outline=prevOutline;hover=e.target;prevOutline=hover.style.outline||"";hover.style.outline="2px solid #22c55e";},true);document.addEventListener("click",function(e){if(!enabled)return;e.preventDefault();e.stopPropagation();if(selected)selected.style.outline="2px solid #22c55e";selected=e.target;selected.style.outline="3px solid #f59e0b";try{window.parent.postMessage({type:"coding-element-pick",element:info(selected)},location.origin);}catch(err){}},true);window.addEventListener("message",function(e){if(e.source!==window.parent)return;if(e.data&&e.data.type==="coding-picker-mode"){enabled=!!e.data.enabled;if(!enabled&&hover){hover.style.outline=prevOutline;hover=null;}}});})();`;
+
 async function handleCodingChat(req, res) {
   const authUser = getAuthUser(req);
   if (!authUser) return sendJson(res, 401, { code: "auth_required", detail: "Tính năng này chỉ dành cho tài khoản đã đăng nhập" });
@@ -976,6 +983,12 @@ async function handleCodingChat(req, res) {
     system += "\n\nModel khả dụng để tự chọn cho subagent khi việc con cần model khác (truyền vào tham số model của công cụ subagent): " +
       shownModels.join(", ") + (allowedModelIds.length > shownModels.length ? ` và ${allowedModelIds.length - shownModels.length} model khác` : "");
   }
+  // Bộ nhớ bền vững theo tài khoản: phần volatile theo lượt, gắn sau frozenCore
+  // (không lưu vào frozenCore/system_prompt của phiên).
+  try {
+    const memorySnapshot = codingMemory.memorySnapshotText(authUser.id);
+    if (memorySnapshot) system += "\n\n" + memorySnapshot;
+  } catch {}
 
   res.writeHead(200, {
     "Content-Type": "text/event-stream; charset=utf-8",
@@ -990,6 +1003,8 @@ async function handleCodingChat(req, res) {
     try {
       if (event.type === "text.delta" && event.persist && event.text)
         codingDb.appendEvent(session.id, "text", { role: "assistant", content: String(event.text).trim() });
+      else if (event.type === "preview.available")
+        codingDb.appendEvent(session.id, "preview", { payload: { port: event.port, url: event.url, command: event.command || "" } });
       else if (event.type === "tool.update" && event.part)
         codingDb.appendEvent(session.id, "tool", { payload: event.part });
       else if (event.type === "approval.request")
@@ -1007,6 +1022,8 @@ async function handleCodingChat(req, res) {
   emit({ type: "session", sessionId: session.id });
 
   try {
+    const resolvedMeta = Array.isArray(provider.models) ? provider.models.find((m) => m?.id === resolvedProvider.modelId) : undefined;
+    const contextLimit = Number(resolvedMeta?.context) || 0;
     const { finalText } = await runAgent({
       provider, model: resolvedProvider.modelId, workspaceRoot, profile, permissionMode: mode,
       messages: [
@@ -1014,7 +1031,7 @@ async function handleCodingChat(req, res) {
         ...historyTexts,
         { role: "user", content: task },
       ],
-      emit, signal: abort.signal, userId: authUser.id, goal: activeGoal, visionFallback, allowedModelIds,
+      emit, signal: abort.signal, userId: authUser.id, goal: activeGoal, visionFallback, allowedModelIds, contextLimit,
     });
     for (const chunk of (finalText.match(/[\s\S]{1,40}/g) || []))
       emit({ type: "text.delta", text: chunk });
@@ -1166,6 +1183,34 @@ const server = http.createServer(async (req, res) => {
       if (!authUser) return sendJson(res, 401, { code: "auth_required", detail: "Tính năng này chỉ dành cho tài khoản đã đăng nhập" });
       const allowed = await resolveAllowedModels();
       return sendJson(res, 200, { data: [...allowed].map((id) => ({ id, object: "model" })) });
+    }
+    if (route === "/api/coding/memory" && req.method === "GET") {
+      const authUser = getAuthUser(req);
+      if (!authUser) return sendJson(res, 401, { code: "auth_required", detail: "Tính năng này chỉ dành cho tài khoản đã đăng nhập" });
+      try {
+        const mem = codingMemory.formatMemoryForDisplay(authUser.id);
+        return sendJson(res, 200, { memory: mem.memory || "", user: mem.user || "" });
+      } catch {
+        return sendJson(res, 200, { memory: "", user: "" });
+      }
+    }
+    if (route === "/api/coding/search" && req.method === "GET") {
+      const authUser = getAuthUser(req);
+      if (!authUser) return sendJson(res, 401, { code: "auth_required", detail: "Tính năng này chỉ dành cho tài khoản đã đăng nhập" });
+      const q = String(new URL(req.url, "http://localhost").searchParams.get("q") || "");
+      if (q.trim().length < 2) return sendJson(res, 200, { results: [] });
+      try {
+        const rows = codingDb.searchSessions(authUser.id, q, 20);
+        const results = rows.map((r) => ({
+          sessionId: r.sessionId,
+          title: r.title || "",
+          snippet: String(r.snippet || "").replace(/<<|>>/g, ""),
+          createdAt: r.createdAt || r.created_at || "",
+        }));
+        return sendJson(res, 200, { results });
+      } catch {
+        return sendJson(res, 200, { results: [] });
+      }
     }
     if (route === "/api/coding/chat/stream" && req.method === "POST") {
       return await handleCodingChat(req, res);
@@ -1534,6 +1579,64 @@ const server = http.createServer(async (req, res) => {
       } catch {
         return sendJson(res, 502, { detail: "Chưa xem được trạng thái MCP lúc này" });
       }
+    }
+    const codingPreviewMatch = route.match(/^\/api\/coding\/preview\/(\d+)(\/.*)?$/);
+    if (codingPreviewMatch) {
+      const port = Number(codingPreviewMatch[1]);
+      if (!(port >= 1024 && port <= 65535)) return sendJson(res, 400, { detail: "Cổng xem trước không hợp lệ" });
+      const restPath = codingPreviewMatch[2] || "/";
+      const reqUrl = new URL(req.url, "http://localhost");
+      const target = `http://127.0.0.1:${port}${restPath}${reqUrl.search}`;
+      const hasBody = !["GET", "HEAD"].includes(req.method);
+      let bodyBuf = null;
+      if (hasBody) { try { bodyBuf = await readBody(req, 5 * 1024 * 1024); } catch { return sendJson(res, 413, { detail: "Dữ liệu gửi lên không hợp lệ" }); } }
+      const fwdHeaders = {};
+      for (const [k, v] of Object.entries(req.headers)) {
+        const lk = k.toLowerCase();
+        if (!["host", "connection", "content-length", "accept-encoding"].includes(lk)) fwdHeaders[k] = v;
+      }
+      let upstream;
+      try {
+        upstream = await fetch(target, {
+          method: req.method, headers: fwdHeaders,
+          body: bodyBuf && bodyBuf.length ? bodyBuf : undefined,
+          redirect: "manual", signal: AbortSignal.timeout(30000),
+        });
+      } catch {
+        return sendJson(res, 502, { detail: "Chưa kết nối được tới cổng xem trước" });
+      }
+      const outHeaders = {};
+      for (const [k, v] of upstream.headers.entries()) {
+        const lk = k.toLowerCase();
+        if (!["content-length", "content-encoding", "transfer-encoding", "x-frame-options", "content-security-policy"].includes(lk)) outHeaders[k] = v;
+      }
+      if (upstream.status >= 300 && upstream.status < 400) {
+        const loc = upstream.headers.get("location");
+        if (loc) {
+          try {
+            const lu = new URL(loc, target);
+            if (lu.hostname === "127.0.0.1" || lu.hostname === "localhost")
+              outHeaders.location = `/api/coding/preview/${port}${lu.pathname}${lu.search}`;
+          } catch {}
+        }
+      }
+      res.writeHead(upstream.status, outHeaders);
+      if (req.method === "HEAD") return res.end();
+      const ctype = (upstream.headers.get("content-type") || "").toLowerCase();
+      if (ctype.includes("text/html")) {
+        let html = await upstream.text().catch(() => "");
+        const prefix = `/api/coding/preview/${port}`;
+        html = html.replace(/(src|href|action)=(["'])\/(?!\/)/gi, `$1=$2${prefix}/`);
+        html = html.replace(new RegExp(`(src|href|action)=(["'])https?://(?:127\\.0\\.0\\.1|localhost):${port}/`, "gi"), `$1=$2${prefix}/`);
+        const pickerTag = `<script>${PREVIEW_PICKER_SCRIPT}<\/script>`;
+        if (/<\/body>/i.test(html)) html = html.replace(/<\/body>/i, pickerTag + "</body>");
+        else html += pickerTag;
+        return res.end(html);
+      }
+      const reader2 = upstream.body?.getReader();
+      if (!reader2) return res.end();
+      for (;;) { const { done, value } = await reader2.read(); if (done) break; res.write(value); }
+      return res.end();
     }
     if (req.method === "GET" || req.method === "HEAD") {
       return serveStatic(req, res, pathname);

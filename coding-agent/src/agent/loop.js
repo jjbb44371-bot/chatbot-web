@@ -20,6 +20,7 @@ import * as mcpClient from "../services/mcp-client.js";
 import * as browserSvc from "../services/browser.js";
 import { toolsForProfile, isReadOnlyTool } from "./tool-registry.js";
 import * as providersSvc from "../services/providers.js";
+import * as memorySvc from "../services/memory.js";
 import { spawn as spawnChild } from "node:child_process";
 import readlineMod from "node:readline";
 const EXECUTE_RUNNER_PATH = path.join(__dirname, "..", "services", "execute-runner.js");
@@ -161,6 +162,89 @@ function trimHistoryForModel(messages) {
     m.role === "tool" && i < keepFrom ? { ...m, content: String(m.content).slice(0, 600) } : m);
 }
 
+/* Ước lượng token xấp xỉ cho việc tự nén ngữ cảnh: tổng độ dài ký tự của
+   JSON.stringify từng message chia 4; phần tử hình trong content dạng mảng
+   tính 1000 token/phần tử (thay cho độ dài base64). */
+function estimateContextTokens(messages) {
+  let total = 0;
+  for (const m of messages || []) {
+    if (Array.isArray(m?.content)) {
+      for (const part of m.content) {
+        if (part?.type === "image_url" || part?.image_url || part?.type === "image" || part?.type === "input_image")
+          total += 1000;
+        else
+          total += JSON.stringify(part || "").length / 4;
+      }
+      total += JSON.stringify({ ...m, content: "" }).length / 4;
+    } else {
+      total += JSON.stringify(m || "").length / 4;
+    }
+  }
+  return total;
+}
+
+function messageTextForSummary(m) {
+  const role = String(m?.role || "user");
+  let text = "";
+  if (typeof m?.content === "string") text = m.content;
+  else if (Array.isArray(m?.content))
+    text = m.content.map((p) => {
+      if (typeof p === "string") return p;
+      if (p?.type === "text") return String(p.text || "");
+      if (p?.type === "image_url" || p?.image_url || p?.type === "image" || p?.type === "input_image") return "[ảnh]";
+      return JSON.stringify(p || "");
+    }).join("\n");
+  else if (m?.content != null) text = String(m.content);
+  if (m?.tool_calls?.length) text += `\n[tool_calls: ${JSON.stringify(m.tool_calls).slice(0, 1000)}]`;
+  return `${role}: ${text}`;
+}
+
+function extractTextContent(content) {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content))
+    return content.map((p) => (typeof p === "string" ? p : String(p?.text || ""))).join("");
+  return String(content || "");
+}
+
+/* combined từ kết quả của memory service (dạng chuỗi, hoặc object có
+   combined/memory/user) — đủ dùng cho cả read và xác nhận sau khi sửa. */
+function memoryCombinedFrom(result) {
+  if (typeof result === "string") return result;
+  if (result && typeof result === "object") {
+    if (typeof result.combined === "string" && result.combined) return result.combined;
+    const parts = [];
+    if (typeof result.memory === "string" && result.memory) parts.push(result.memory);
+    if (typeof result.user === "string" && result.user) parts.push(result.user);
+    if (parts.length) return parts.join("\n\n");
+    if (typeof result.combined === "string") return result.combined;
+  }
+  return "";
+}
+
+async function currentMemoryCombined(userId, fallback) {
+  // Kết quả dạng object có combined/memory/user từ apply thì dùng thẳng;
+  // còn lại ưu tiên đọc lại từ service (nội dung file sau khi sửa), cuối
+  // cùng mới dùng chuỗi fallback nếu apply trả chuỗi.
+  if (fallback && typeof fallback === "object") {
+    const c = memoryCombinedFrom(fallback);
+    if (c) return c;
+  }
+  try {
+    if (typeof memorySvc.readMemory === "function") {
+      const r = await memorySvc.readMemory(userId);
+      const c = memoryCombinedFrom(r);
+      if (c) return c;
+    }
+  } catch {}
+  try {
+    if (typeof memorySvc.memorySnapshotText === "function") {
+      const t = await memorySvc.memorySnapshotText(userId);
+      if (typeof t === "string" && t) return t;
+    }
+  } catch {}
+  return memoryCombinedFrom(fallback) || (typeof fallback?.content === "string" ? fallback.content : "");
+}
+
 function summarizeArgs(toolName, args) {
   if (mcpClient.isMcpTool(toolName)) {
     try { return JSON.stringify(args || {}).slice(0, 200); } catch { return toolName; }
@@ -174,7 +258,12 @@ function summarizeArgs(toolName, args) {
   if (toolName === "browser_open") return String(args?.url || "") + (args?.engine && args.engine !== "auto" ? ` [engine: ${args.engine}]` : "");
   if (toolName === "browser_act") return `${args?.action || ""} ${args?.ref || ""}`.trim();
   if (toolName === "browser_snapshot" || toolName === "browser_screenshot" || toolName === "browser_close") return String(args?.pageId || "*");
-  if (toolName === "subagent") return `${args?.profile || ""}: ${String(args?.task || "").slice(0, 120)}`;
+  if (toolName === "subagent") {
+    if (Array.isArray(args?.tasks) && args.tasks.length)
+      return `tasks (${args.tasks.length}): ${args.tasks.map((t) => String(t?.profile || "explore")).join(", ")}`;
+    return `${args?.profile || ""}: ${String(args?.task || "").slice(0, 120)}`;
+  }
+  if (toolName === "memory") return `${args?.target || "memory"}: ${args?.action || "read"}`;
   if (toolName === "skill") return String(args?.id || "");
   if (toolName === "shell_status" || toolName === "shell_kill" || toolName === "shell_write") return String(args?.jobId || "");
   if (toolName === "shell")
@@ -290,7 +379,10 @@ function describeToolCall(toolName, args) {
     case "webfetch": return `mở trang ${String(args?.url || "").slice(0, 80)}`;
     case "question": return "hỏi bạn một câu";
     case "skill": return `nạp kỹ năng ${String(args?.id || "")}`;
-    case "subagent": return `giao việc con cho subagent (${args?.profile || "explore"})`;
+    case "subagent": return Array.isArray(args?.tasks) && args.tasks.length
+      ? `giao ${Math.min(3, args.tasks.length)} việc con cho subagent chạy song song`
+      : `giao việc con cho subagent (${args?.profile || "explore"})`;
+    case "memory": return `${args?.action || "read"} bộ nhớ bền vững (${args?.target || "memory"})`;
     case "execute": return "chạy đoạn code điều phối công cụ";
     case "browser_open": return `mở trang bằng trình duyệt: ${String(args?.url || "").slice(0, 80)}`;
     case "browser_act": return `thao tác trên trang (${args?.action || ""})`;
@@ -311,6 +403,31 @@ function describeToolCall(toolName, args) {
    lặp tự nói một câu ngắn dựa trên các công cụ sắp gọi để người dùng không
    phải nhìn màn hình im lặng (câu này chỉ hiển thị trực tiếp, không lưu
    vào lịch sử hội thoại). */
+/* Quét văn bản đầu ra tìm URL máy chủ dev nội bộ (localhost/127.0.0.1 kèm cổng)
+   để giao diện tự mở bảng xem trước — kiểu Bolt phát hiện cổng khi chạy dev. */
+function findPreviewUrls(text) {
+  const found = [];
+  const seen = new Set();
+  const add = (port) => {
+    const n = Number(port);
+    if (!n || n < 1024 || n > 65535 || seen.has(n)) return;
+    seen.add(n);
+    found.push({ port: n, url: `http://127.0.0.1:${n}/` });
+  };
+  const re = /(https?:\/\/(?:localhost|127\.0\.0\.1):(\d{2,5})(?:[^\s"'<>)]*)?)/gi;
+  let m;
+  while ((m = re.exec(String(text || "")))) add(m[2]);
+  const portRes = [
+    /(?:listening|running|started|server)[^\n]{0,80}?\bport\s*[:=]?\s*(\d{2,5})\b/i,
+    /\bport\s*[:=]\s*(\d{2,5})\b[^\n]{0,40}(?:http|listen|server)/i,
+  ];
+  for (const pr of portRes) {
+    const pm = String(text || "").match(pr);
+    if (pm) add(pm[1]);
+  }
+  return found;
+}
+
 function narrationForToolCalls(toolCalls) {
   const phrases = [];
   for (const tc of toolCalls.slice(0, 3)) {
@@ -322,7 +439,7 @@ function narrationForToolCalls(toolCalls) {
   return phrases.length ? `Tôi sẽ ${phrases.join(", ")}.` : "";
 }
 
-async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permissionMode, systemPrompt, messages, emit, signal, userId = 0, depth = 0, goal = null, visionFallback = null, allowedModelIds = [] }) {
+async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permissionMode, systemPrompt, messages, emit, signal, userId = 0, depth = 0, goal = null, visionFallback = null, allowedModelIds = [], contextLimit = 0 }) {
   // Cặp provider/model có thể thay đổi trong lượt (vd chuyển sang model thị
   // giác dự phòng khi đọc ảnh); mọi lượt gọi model đều dùng cặp hiện tại.
   let currentProvider = provider;
@@ -340,6 +457,16 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
   let doomCount = 0;
   let emptyRetries = 0;
   let overflowCompacted = false;
+  let contextSummarized = false;
+  const contextLimitTokens = Number(contextLimit) || 0;
+  const previewPortsEmitted = new Set();
+  const emitPreviewFromText = (text, commandSummary) => {
+    for (const hit of findPreviewUrls(text)) {
+      if (previewPortsEmitted.has(hit.port)) continue;
+      previewPortsEmitted.add(hit.port);
+      emit({ type: "preview.available", port: hit.port, url: hit.url, command: commandSummary || "" });
+    }
+  };
 
   const callModel = (withTools, msgs) => callChatNonStream({
     provider: currentProvider, apiKey, model: currentModel, messages: msgs,
@@ -349,6 +476,47 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
   });
 
   for (let round = 0; round < MAX_MODEL_ROUNDS && finalText === null; round++) {
+    // Tự nén ngữ cảnh theo ước lượng token khi gần tràn (chỉ một lần mỗi lượt):
+    // thay phần cũ bằng một bản tóm tắt, giữ system gốc + vài tin cuối nguyên vẹn.
+    if (!contextSummarized && contextLimitTokens > 0 && messages.length > 12 &&
+        estimateContextTokens(messages) > 0.7 * contextLimitTokens) {
+      contextSummarized = true; // đánh dấu đã thử nén để không lặp lại trong lượt này
+      try {
+        const hasHeadSystem = messages[0]?.role === "system";
+        const headEnd = hasHeadSystem ? 1 : 0;
+        let keepStart = Math.max(headEnd, messages.length - 4);
+        // Không cắt giữa cặp assistant tool_calls/tool: lùi điểm cắt về trước
+        // assistant mang tool_calls nếu phần giữ lại bắt đầu bằng role tool
+        // hoặc ngay sau một assistant tool_calls.
+        while (keepStart > headEnd && messages[keepStart]?.role === "tool") keepStart--;
+        while (keepStart > headEnd && messages[keepStart - 1]?.role === "assistant" && messages[keepStart - 1]?.tool_calls?.length) keepStart--;
+        const oldMessages = messages.slice(headEnd, keepStart);
+        let oldText = oldMessages.map(messageTextForSummary).join("\n");
+        if (oldText.length > 12000) oldText = oldText.slice(-12000);
+        const summaryRes = await callChatNonStream({
+          provider: currentProvider, apiKey, model: currentModel,
+          messages: [
+            { role: "system", content: "Bạn là trợ lý nén ngữ cảnh. Yêu cầu: Tóm tắt ngắn phần hội thoại cũ dưới đây, giữ lại mục tiêu, các file đã đọc/sửa, quyết định đã chốt, lỗi còn tồn tại và bước tiếp theo. Chỉ trả về bản tóm tắt gọn, không thêm lời mở đầu." },
+            { role: "user", content: oldText },
+          ],
+          maxTokens: 800, signal,
+        });
+        if (summaryRes?.ok) {
+          const summary = extractTextContent(summaryRes.json?.choices?.[0]?.message?.content || "").trim();
+          if (summary) {
+            const headMsgs = hasHeadSystem ? [messages[0]] : [];
+            const tailMsgs = messages.slice(keepStart);
+            messages.length = 0;
+            messages.push(...headMsgs, { role: "user", content: `Tóm tắt ngữ cảnh trước đó:\n${summary}` }, ...tailMsgs);
+            emit({ type: "text.delta", text: "Ngữ cảnh sắp đầy — mình đã nén phần cũ thành bản tóm tắt để tiếp tục.\n\n" });
+          }
+        }
+        // Lỗi (kể cả 429): bỏ qua, giữ nguyên messages như cũ.
+      } catch (e) {
+        if (e?.name === "AbortError" && signal?.aborted) throw e;
+        // Bỏ qua lỗi tóm tắt — lượt chính vẫn chạy với ngữ cảnh cũ.
+      }
+    }
     let res;
     try {
       res = await callModel(!toolsDisabled, trimHistoryForModel(messages));
@@ -447,9 +615,13 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
         resultText = `Lỗi: ${previewError}`;
         status = "error";
       } else {
-        let perm = mcpClient.isMcpTool(toolName)
-          ? (mcpClient.permissionFor(toolName, permissionMode) || { effect: "deny", reason: "Công cụ MCP không khả dụng", resource: toolName })
-          : evaluatePermission(toolName, args, { profile, mode: permissionMode, workspaceRoot });
+        let perm = toolName === "memory"
+          ? { effect: "allow", resource: String(args?.target || "memory") }
+          : toolName === "subagent" && Array.isArray(args?.tasks) && args.tasks.length
+            ? { effect: "allow", resource: "tasks" } // lô: quyền kiểm tra theo từng phần tử ở nhánh subagent
+            : mcpClient.isMcpTool(toolName)
+              ? (mcpClient.permissionFor(toolName, permissionMode) || { effect: "deny", reason: "Công cụ MCP không khả dụng", resource: toolName })
+              : evaluatePermission(toolName, args, { profile, mode: permissionMode, workspaceRoot });
         if (perm.effect === "ask" && (preApprovedTools.has(toolName) || preApprovedTools.has("*")))
           perm = { ...perm, effect: "allow" };
         if (perm.effect === "deny") {
@@ -502,6 +674,7 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
                 const sink = [];
                 const r = await runExecuteCode({ code: String(args.code || ""), timeout: args.timeout, emit, signal, profile, permissionMode, workspaceRoot, undoSink: sink });
                 resultText = r.text;
+                emitPreviewFromText(resultText, "execute");
                 if (r.isError) status = "error";
                 if (sink.length && status !== "error") {
                   const ok = sink.filter((f) => !(typeof f.before === "string" && f.before.length > 30000) && !(typeof f.after === "string" && f.after.length > 30000));
@@ -535,6 +708,7 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
               else if (toolName === "shell_status") {
                 const job = backgroundJobs.getJob(String(args.jobId || ""), userId);
                 resultText = job ? JSON.stringify(backgroundJobs.publicJob(job)) : `Không tìm thấy job nền: ${args.jobId}`;
+                if (job) emitPreviewFromText(job.output || "", job.commandLine || "");
               }
               else if (toolName === "shell_write") {
                 const job = backgroundJobs.writeJobInput(String(args.jobId || ""), userId, String(args.input ?? ""));
@@ -544,60 +718,116 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
                 const job = backgroundJobs.killJob(String(args.jobId || ""), userId);
                 resultText = job ? `Đã gửi lệnh dừng. Trạng thái job: ${job.status}` : `Không tìm thấy job nền: ${args.jobId}`;
               }
+              else if (toolName === "memory") {
+                const action = args.action || "read";
+                const target = args.target || "memory";
+                if (depth > 0) {
+                  resultText = "Subagent con không được ghi hoặc đọc bộ nhớ bền vững (chỉ lượt chính mới có công cụ memory).";
+                  status = "error";
+                } else {
+                  const applied = await memorySvc.applyMemoryAction(userId, {
+                    action, target, content: args.content, oldText: args.oldText,
+                  });
+                  if (action === "read") {
+                    const combined = await currentMemoryCombined(userId, applied);
+                    resultText = combined || "(Bộ nhớ đang trống.)";
+                  } else {
+                    const after = await currentMemoryCombined(userId, applied);
+                    const verb = { add: "Đã thêm vào", replace: "Đã thay thế trong", remove: "Đã xoá khỏi" }[action] || "Đã cập nhật";
+                    resultText = `${verb} bộ nhớ ${target}.` + (after ? `\n${String(after).slice(0, 4000)}` : "");
+                  }
+                }
+              }
               else if (toolName === "subagent") {
                 if (depth > 0) {
                   resultText = "Subagent không mở thêm subagent (độ sâu tối đa là 1).";
                   status = "error";
                 } else {
-                  const subProfile = ["build", "plan", "explore"].includes(args?.profile) ? args.profile : "explore";
                   const subInstructions = {
                     build: "Build mode: you may edit files and run check commands within the permission granted for each operation.",
                     plan: "Plan mode: analyze and propose a plan only; do not edit files or run state-changing commands.",
                     explore: "Explore mode: search and read only, to answer questions about the codebase; do not edit files or run commands.",
                   };
-                  const subEmit = (ev) => {
-                    try {
-                      if (ev.type === "tool.update" && ev.part) emit({ ...ev, part: { ...ev.part, subagent: subProfile } });
-                      else emit(ev);
-                    } catch {}
-                  };
-                  // AI tự chọn model cho việc con khi cần năng lực khác (vd model thị giác):
-                  let subProvider = currentProvider;
-                  let subModel = currentModel;
-                  let usedModelNote = "";
-                  if (args.model && String(args.model) !== "auto") {
-                    const resolvedSub = await providersSvc.resolveProvider(String(args.model)).catch(() => null);
-                    const okSub = resolvedSub && (!allowedModelIds.length || allowedModelIds.includes(resolvedSub.encodedId) || allowedModelIds.includes(resolvedSub.modelId));
-                    if (okSub) {
-                      subProvider = resolvedSub.provider;
-                      subModel = resolvedSub.modelId;
-                      usedModelNote = resolvedSub.encodedId;
-                    }
-                  } else if (!modelCanSeeImages(currentModel)) {
-                    // Việc con mang tính hình ảnh mà model hiện tại không nhìn
-                    // được: vòng lặp tự chọn model thị giác đã kiểm chứng cho
-                    // subagent, người dùng không cần nói gì thêm.
-                    const taskText = String(args?.task || "");
-                    const looksVisual = /\.(png|jpe?g|webp|gif)\b/i.test(taskText) || /ảnh|hình ảnh|\bimage\b|\bvision\b|nhìn/i.test(taskText);
-                    if (looksVisual && allowedModelIds.length) {
-                      const providers = await providersSvc.getConfiguredProviders().catch(() => []);
-                      const fb = providersSvc.selectAutoModel({ providers, allowed: new Set(allowedModelIds), needsVision: true, needsTools: true });
-                      if (fb?.provider && fb?.modelId) {
-                        subProvider = fb.provider;
-                        subModel = fb.modelId;
-                        usedModelNote = fb.encodedId;
+                  // Model cho subagent con: model chỉ định rõ (hợp lệ theo
+                  // allowedModelIds) thắng; ngược lại việc con mang tính hình
+                  // ảnh mà model hiện tại không nhìn được thì tự chọn model
+                  // thị giác. Dùng chung cho nhánh đơn và từng phần tử tasks.
+                  const resolveSubAgentModel = async (argsLike, taskText) => {
+                    let subProvider = currentProvider;
+                    let subModel = currentModel;
+                    let usedModelNote = "";
+                    if (argsLike?.model && String(argsLike.model) !== "auto") {
+                      const resolvedSub = await providersSvc.resolveProvider(String(argsLike.model)).catch(() => null);
+                      const okSub = resolvedSub && (!allowedModelIds.length || allowedModelIds.includes(resolvedSub.encodedId) || allowedModelIds.includes(resolvedSub.modelId));
+                      if (okSub) {
+                        subProvider = resolvedSub.provider;
+                        subModel = resolvedSub.modelId;
+                        usedModelNote = resolvedSub.encodedId;
+                      }
+                    } else if (!modelCanSeeImages(currentModel)) {
+                      const looksVisual = /\.(png|jpe?g|webp|gif)\b/i.test(taskText) || /ảnh|hình ảnh|\bimage\b|\bvision\b|nhìn/i.test(taskText);
+                      if (looksVisual && allowedModelIds.length) {
+                        const providers = await providersSvc.getConfiguredProviders().catch(() => []);
+                        const fb = providersSvc.selectAutoModel({ providers, allowed: new Set(allowedModelIds), needsVision: true, needsTools: true });
+                        if (fb?.provider && fb?.modelId) {
+                          subProvider = fb.provider;
+                          subModel = fb.modelId;
+                          usedModelNote = fb.encodedId;
+                        }
                       }
                     }
+                    return { subProvider, subModel, usedModelNote };
+                  };
+                  const runOneSubagent = async (subProfile, taskText, argsLike) => {
+                    const { subProvider, subModel, usedModelNote } = await resolveSubAgentModel(argsLike, taskText);
+                    const subEmit = (ev) => {
+                      try {
+                        if (ev.type === "tool.update" && ev.part) emit({ ...ev, part: { ...ev.part, subagent: subProfile } });
+                        else emit(ev);
+                      } catch {}
+                    };
+                    const sub = await runAgent({
+                      provider: subProvider, apiKey, model: subModel, workspaceRoot, profile: subProfile, permissionMode,
+                      messages: [
+                        { role: "system", content: [buildCodingGuardrails(), buildWorkspaceContext(workspaceRoot), subInstructions[subProfile], "Bạn là subagent được mở để làm đúng nhiệm vụ con dưới đây. Kết quả cuối chỉ gồm phần tóm tắt dành cho lượt chính — viết gọn, nêu file/đã kiểm tra gì, không lời chào."].filter(Boolean).join("\n\n") },
+                        { role: "user", content: String(taskText || "") },
+                      ],
+                      emit: subEmit, signal, userId, depth: depth + 1, goal: null, visionFallback, allowedModelIds,
+                    });
+                    return { finalText: sub.finalText, usedModelNote };
+                  };
+                  const rawTasks = Array.isArray(args?.tasks) && args.tasks.length ? args.tasks.slice(0, 3) : null;
+                  if (rawTasks) {
+                    const results = new Array(rawTasks.length).fill("");
+                    let nextTaskIdx = 0;
+                    const worker = async () => {
+                      while (true) {
+                        const idx = nextTaskIdx++;
+                        if (idx >= rawTasks.length) break;
+                        const el = rawTasks[idx] || {};
+                        const rawProfile = String(el?.profile || "explore");
+                        const taskText = String(el?.task || "");
+                        try {
+                          const permOne = evaluatePermission("subagent", { profile: rawProfile, task: taskText }, { profile, mode: permissionMode, workspaceRoot });
+                          if (permOne.effect === "deny") {
+                            results[idx] = `Subagent ${idx} lỗi: ${permOne.reason || "không được phép"}`;
+                            continue;
+                          }
+                          const subProfile = ["build", "plan", "explore"].includes(rawProfile) ? rawProfile : "explore";
+                          const one = await runOneSubagent(subProfile, taskText, el);
+                          results[idx] = `Kết quả từ subagent ${idx} (${subProfile}${one.usedModelNote ? ", model " + one.usedModelNote : ""}):\n${one.finalText}`;
+                        } catch (e) {
+                          results[idx] = `Subagent ${idx} lỗi: ${e.message}`;
+                        }
+                      }
+                    };
+                    await Promise.all(Array.from({ length: Math.min(3, rawTasks.length) }, () => worker()));
+                    resultText = results.join("\n\n");
+                  } else {
+                    const subProfile = ["build", "plan", "explore"].includes(args?.profile) ? args.profile : "explore";
+                    const one = await runOneSubagent(subProfile, String(args?.task || ""), args);
+                    resultText = `Kết quả từ subagent (${subProfile}${one.usedModelNote ? ", model " + one.usedModelNote : ""}):\n${one.finalText}`;
                   }
-                  const sub = await runAgent({
-                    provider: subProvider, apiKey, model: subModel, workspaceRoot, profile: subProfile, permissionMode,
-                    messages: [
-                      { role: "system", content: [buildCodingGuardrails(), buildWorkspaceContext(workspaceRoot), subInstructions[subProfile], "Bạn là subagent được mở để làm đúng nhiệm vụ con dưới đây. Kết quả cuối chỉ gồm phần tóm tắt dành cho lượt chính — viết gọn, nêu file/đã kiểm tra gì, không lời chào."].filter(Boolean).join("\n\n") },
-                      { role: "user", content: String(args?.task || "") },
-                    ],
-                    emit: subEmit, signal, userId, depth: depth + 1, goal: null, visionFallback, allowedModelIds,
-                  });
-                  resultText = `Kết quả từ subagent (${subProfile}${usedModelNote ? ", model " + usedModelNote : ""}):\n${sub.finalText}`;
                 }
               }
               else if (toolName === "websearch") resultText = JSON.stringify(await searchWeb(String(args.query || "")));
@@ -612,7 +842,10 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
                   });
                   toolJobId = job.id;
                   resultText = `Lệnh đang chạy nền. jobId: ${job.id}. Dùng shell_status để xem output, shell_kill để dừng nếu cần.`;
-                } else resultText = await toolsMod.runCommand(workspaceRoot, args);
+                } else {
+                  resultText = await toolsMod.runCommand(workspaceRoot, args);
+                  emitPreviewFromText(resultText, summarizeArgs(toolName, args));
+                }
               }
               else resultText = await toolsMod.executeReadTool(toolName, args, workspaceRoot, {
                 // Tới được đây nghĩa là đã được phép chạy (allow luôn hoặc ask vừa duyệt):
@@ -710,4 +943,4 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
   return { finalText };
 }
 
-export { runAgent, resolveApproval, resolveQuestion, buildWorkspaceContext, toolsForProfile, modelCanSeeImages };
+export { runAgent, resolveApproval, resolveQuestion, buildWorkspaceContext, toolsForProfile, modelCanSeeImages, estimateContextTokens, findPreviewUrls };

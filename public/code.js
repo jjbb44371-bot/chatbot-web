@@ -21,6 +21,20 @@ const newSessionBtn = $("newSessionBtn");
 const sessionsToggleBtn = $("sessionsToggleBtn");
 const sessionsBackdrop = $("sessionsBackdrop");
 const currentSessionLabel = $("currentSessionLabel");
+const fileActivityBar = $("fileActivityBar");
+const fileActivityText = $("fileActivityText");
+const previewPanel = $("previewPanel");
+const previewFrame = $("previewFrame");
+const previewUrlLabel = $("previewUrlLabel");
+const previewPickBtn = $("previewPickBtn");
+const previewRefreshBtn = $("previewRefreshBtn");
+const previewOpenBtn = $("previewOpenBtn");
+const previewCloseBtn = $("previewCloseBtn");
+const previewCommentBar = $("previewCommentBar");
+const previewPickedChip = $("previewPickedChip");
+const previewCommentInput = $("previewCommentInput");
+const previewSendBtn = $("previewSendBtn");
+const previewCancelPickBtn = $("previewCancelPickBtn");
 const timeline = $("timeline");
 const commandPalette = $("commandPalette");
 const filePalette = $("filePalette");
@@ -445,6 +459,8 @@ function resetTimelineState() {
   toolCards.clear();
   approvalCards.clear();
   assistantBubble = null;
+  hideFileActivity();
+  closePreview();
 }
 
 /* ---------- Thẻ công cụ ---------- */
@@ -697,6 +713,103 @@ function renderSessionList() {
   }
 }
 
+/* ---------- Tìm kiếm phiên (FTS5 qua /api/coding/search) ---------- */
+
+let sessionSearchInput = null;
+let sessionSearchResults = null;
+let sessionSearchTimer = null;
+let sessionSearchSeq = 0;
+
+function hideSessionSearchResults() {
+  if (!sessionSearchResults) return;
+  sessionSearchResults.innerHTML = "";
+  sessionSearchResults.style.display = "none";
+}
+
+function renderSessionSearchResults(results) {
+  if (!sessionSearchResults) return;
+  sessionSearchResults.innerHTML = "";
+  if (!results.length) {
+    const empty = document.createElement("div");
+    empty.className = "s-meta";
+    empty.textContent = "Không tìm thấy phiên phù hợp.";
+    sessionSearchResults.appendChild(empty);
+    sessionSearchResults.style.display = "";
+    return;
+  }
+  results.forEach((r) => {
+    const item = document.createElement("div");
+    item.className = "session-item";
+    const main = document.createElement("div");
+    main.className = "s-main";
+    const title = document.createElement("span");
+    title.className = "s-title";
+    title.textContent = r.title || "Phiên làm việc mới";
+    const snippet = document.createElement("span");
+    snippet.className = "s-meta";
+    snippet.textContent = String(r.snippet || "").replace(/<<|>>/g, "");
+    main.appendChild(title);
+    main.appendChild(snippet);
+    item.appendChild(main);
+    item.addEventListener("click", () => { openSession(r.sessionId); closeSessionsOnMobile(); });
+    sessionSearchResults.appendChild(item);
+  });
+  sessionSearchResults.style.display = "";
+}
+
+async function runSessionSearch(q) {
+  const seq = ++sessionSearchSeq;
+  if (!q || q.length < 2) { hideSessionSearchResults(); return; }
+  try {
+    const res = await fetch("/api/coding/search?q=" + encodeURIComponent(q), {
+      headers: { Authorization: "Bearer " + token },
+    });
+    if (seq !== sessionSearchSeq) return;
+    if (!res.ok) { hideSessionSearchResults(); return; }
+    const data = await res.json().catch(() => ({}));
+    if (seq !== sessionSearchSeq) return;
+    renderSessionSearchResults(Array.isArray(data.results) ? data.results : []);
+  } catch (e) {
+    if (seq === sessionSearchSeq) hideSessionSearchResults();
+  }
+}
+
+(function initSessionSearch() {
+  const pane = document.querySelector(".sessions-pane");
+  if (!pane || !sessionList) return;
+  let input = document.getElementById("sessionSearchInput");
+  if (!input) {
+    input = document.createElement("input");
+    input.type = "text";
+    input.id = "sessionSearchInput";
+    input.placeholder = "Tìm trong các phiên…";
+    input.className = "mp-search";
+    input.setAttribute("aria-label", "Tìm trong các phiên");
+    pane.insertBefore(input, sessionList);
+  }
+  let results = document.getElementById("sessionSearchResults");
+  if (!results) {
+    results = document.createElement("div");
+    results.id = "sessionSearchResults";
+    results.className = "session-list";
+    results.style.display = "none";
+    pane.insertBefore(results, sessionList);
+  }
+  sessionSearchInput = input;
+  sessionSearchResults = results;
+  input.addEventListener("input", () => {
+    if (sessionSearchTimer) clearTimeout(sessionSearchTimer);
+    const q = input.value.trim();
+    if (q.length < 2) {
+      sessionSearchSeq++;
+      hideSessionSearchResults();
+      return;
+    }
+    sessionSearchSeq++;
+    sessionSearchTimer = setTimeout(() => runSessionSearch(q), 300);
+  });
+})();
+
 async function loadSessions() {
   if (!token) return;
   try {
@@ -745,6 +858,97 @@ function applySessionToControls(session) {
   saveSettings();
 }
 
+/* ---------- Thanh hoạt động ngang + bảng xem trước (kiểu Bolt) ---------- */
+
+let activityHideTimer = null;
+function showFileActivity(text) {
+  if (!fileActivityBar || !fileActivityText) return;
+  if (activityHideTimer) { clearTimeout(activityHideTimer); activityHideTimer = null; }
+  fileActivityText.textContent = text;
+  fileActivityBar.style.display = "";
+}
+function hideFileActivity() {
+  if (activityHideTimer) { clearTimeout(activityHideTimer); activityHideTimer = null; }
+  if (fileActivityBar) fileActivityBar.style.display = "none";
+}
+function hideFileActivitySoon() {
+  if (activityHideTimer) clearTimeout(activityHideTimer);
+  activityHideTimer = setTimeout(() => { if (fileActivityBar) fileActivityBar.style.display = "none"; }, 3000);
+}
+
+let currentPreviewPort = null;
+let previewPickMode = false;
+let pickedElement = null;
+function proxyPreviewUrl(port) {
+  return "/api/coding/preview/" + port + "/";
+}
+function openPreview(port, url) {
+  if (!port || !previewPanel || !previewFrame) return;
+  currentPreviewPort = Number(port);
+  previewPanel.style.display = "";
+  if (previewUrlLabel) previewUrlLabel.textContent = url || ("http://127.0.0.1:" + port + "/");
+  if (previewOpenBtn) previewOpenBtn.href = "http://127.0.0.1:" + port + "/";
+  const src = proxyPreviewUrl(port);
+  if (previewFrame.getAttribute("src") !== src) previewFrame.src = src;
+}
+function setPreviewPickMode(on) {
+  previewPickMode = on;
+  if (previewPickBtn) {
+    previewPickBtn.classList.toggle("preview-pick-on", on);
+    previewPickBtn.textContent = on ? "Đang chọn… (bấm để tắt)" : "Chọn phần tử";
+  }
+  try { previewFrame?.contentWindow?.postMessage({ type: "coding-picker-mode", enabled: on }, location.origin); } catch (e) {}
+}
+function describePickedElement(el) {
+  const idPart = el.id ? "#" + el.id : "";
+  const cls = el.classes ? "." + String(el.classes).split(" ").filter(Boolean).join(".") : "";
+  const txt = el.text ? ` "${el.text}"` : "";
+  return `<${el.tag || "?"}${idPart}${cls}>${txt}`;
+}
+function hidePreviewComment() {
+  if (previewCommentBar) previewCommentBar.style.display = "none";
+  pickedElement = null;
+  if (previewCommentInput) previewCommentInput.value = "";
+}
+function closePreview() {
+  if (previewPanel) previewPanel.style.display = "none";
+  currentPreviewPort = null;
+  previewPickMode = false;
+  hidePreviewComment();
+}
+function sendPickedComment() {
+  if (!pickedElement) return;
+  const comment = previewCommentInput.value.trim();
+  const msg = `Trong bản xem trước của ứng dụng (cổng ${currentPreviewPort}), phần tử được chọn là: ${describePickedElement(pickedElement)} (selector: ${pickedElement.selector}).\nNhận xét của tôi: ${comment || "(không có ghi chú thêm)"}\nHãy sửa đúng phần tử này trong mã nguồn rồi chạy lại kiểm tra và báo cáo.`;
+  hidePreviewComment();
+  setPreviewPickMode(false);
+  sendTask(msg);
+}
+if (previewPickBtn) previewPickBtn.addEventListener("click", () => setPreviewPickMode(!previewPickMode));
+if (previewRefreshBtn) previewRefreshBtn.addEventListener("click", () => {
+  try {
+    if (previewFrame?.contentWindow) previewFrame.contentWindow.location.reload();
+    else if (currentPreviewPort) previewFrame.src = proxyPreviewUrl(currentPreviewPort);
+  } catch (e) {
+    if (currentPreviewPort) previewFrame.src = proxyPreviewUrl(currentPreviewPort);
+  }
+});
+if (previewCloseBtn) previewCloseBtn.addEventListener("click", closePreview);
+if (previewCancelPickBtn) previewCancelPickBtn.addEventListener("click", () => { hidePreviewComment(); setPreviewPickMode(false); });
+if (previewSendBtn) previewSendBtn.addEventListener("click", sendPickedComment);
+if (previewCommentInput) previewCommentInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); sendPickedComment(); }
+});
+window.addEventListener("message", (e) => {
+  if (e.origin !== location.origin) return;
+  const d = e.data;
+  if (!d || d.type !== "coding-element-pick" || !d.element) return;
+  pickedElement = d.element;
+  if (previewPickedChip) previewPickedChip.textContent = describePickedElement(d.element);
+  if (previewCommentBar) previewCommentBar.style.display = "";
+  if (previewCommentInput) previewCommentInput.focus();
+});
+
 function renderSessionEvents(events) {
   resetTimelineState();
   // Chỉ dựng lại phần sau mốc xoá ngữ cảnh/tóm tắt gần nhất (summary hiện thành bong bóng tóm tắt).
@@ -786,6 +990,9 @@ function renderSessionEvents(events) {
       const q = String(p.question || "");
       const a = String(p.answer || "");
       if (q) appendAssistantText(`**Agent đã hỏi:** ${q}${a ? `\n\n**Bạn trả lời:** ${a}` : ""}`);
+    } else if (ev.kind === "preview") {
+      const pp = ev.payload || {};
+      if (pp.port) openPreview(pp.port, pp.url);
     } else if (ev.kind === "approval") {
       const p = ev.payload || {};
       if (p.decision && !p.toolName) {
@@ -1110,7 +1317,17 @@ function handleStreamEvent(ev) {
     }
   } else if (ev.type === "tool.update") {
     finalizeAssistantBubble();
-    if (ev.part) upsertToolPart(ev.part);
+    if (ev.part) {
+      upsertToolPart(ev.part);
+      const pn = ev.part.toolName || "";
+      if (ev.part.status === "running") {
+        if (pn === "edit" || pn === "write" || pn === "patch") showFileActivity(`Đang sửa ${ev.part.argsSummary || "file"}…`);
+        else if (pn === "shell") showFileActivity(`Đang chạy: ${ev.part.argsSummary || ""}`);
+        else if (pn === "browser_open") showFileActivity("Đang mở trình duyệt…");
+      }
+    }
+  } else if (ev.type === "preview.available") {
+    openPreview(ev.port, ev.url);
   } else if (ev.type === "approval.request") {
     finalizeAssistantBubble();
     createApprovalCard(ev, true, null);
@@ -1128,6 +1345,7 @@ function handleStreamEvent(ev) {
     appendErrorBubble(ev.message || "Đã xảy ra lỗi khi tạo phản hồi. Vui lòng thử lại sau ít phút.");
   } else if (ev.type === "done") {
     finalizeAssistantBubble();
+    hideFileActivitySoon();
     if (ev.sessionId) currentSessionId = ev.sessionId;
     if (streamReloadSessions) streamReloadSessions();
     else loadSessions();
