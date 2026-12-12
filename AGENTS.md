@@ -369,6 +369,26 @@ live at the entry points, not in the loop; optional subsystems attach
 through registries, never hard dependencies; each session/profile is
 isolated in its own storage slice.
 
+### Agent harness (`coding-agent/src/agent/harness/`)
+
+The harness is everything around the model: Agentic Harness = loop +
+tool execution, context, approvals, narration, and extension hooks.
+Its modules are `tool-executor.js` (the `execute` Code Mode bridge),
+`pending.js` (approval/question queues), `narration.js`,
+`context-manager.js` (token estimate + history trim), and `hooks.js`.
+The loop (`agent/loop.js`) imports the harness; the old paths
+`agent/narration.js`, `agent/pending.js`, and `agent/context-meter.js`
+remain as re-export shims. Hooks wrap every direct tool call in the loop:
+`preTool` may block a call (string/`false`/`{block}`), `postTool` may
+replace its result/status. Hooks load only from server-side code —
+`registerHook()` in-process or `data/harness-hooks/*.js` next to
+`coding-agent/` (git-excluded, owner-placed; override with
+`HARNESS_HOOKS_DIR`) — never from a workspace, since hooks run with
+server-process privileges. A throwing hook is logged and skipped
+(fail-open); only an explicit block stops a call. Inner `tools.*` calls
+made from inside an `execute` snippet still go through the permission
+gate in `tool-executor.js` but do not pass through these hooks.
+
 Roadmap for this layer, in order: (1) memory files (`MEMORY.md`/`USER.md`
 snapshots injected per session, written by the agent itself under the same
 workspace/permission rules); (2) FTS5 search over past coding sessions;

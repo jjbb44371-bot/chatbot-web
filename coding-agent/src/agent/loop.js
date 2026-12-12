@@ -20,19 +20,18 @@ import * as mcpClient from "../services/mcp-client.js";
 import * as browserSvc from "../services/browser.js";
 import { toolsForProfile, isReadOnlyTool } from "./tool-registry.js";
 import * as providersSvc from "../services/providers.js";
+import { runExecuteCode } from "./harness/tool-executor.js";
+import { runPreToolHooks, runPostToolHooks } from "./harness/hooks.js";
 import * as memorySvc from "../services/memory.js";
-import { spawn as spawnChild } from "node:child_process";
-import readlineMod from "node:readline";
-const EXECUTE_RUNNER_PATH = path.join(__dirname, "..", "services", "execute-runner.js");
 
 const MAX_MODEL_ROUNDS = 20;
 const MAX_GOAL_ATTEMPTS = 3;
 
 const MAX_TOOL_ROUNDS = 3;
 import { reviewGoal } from "./goal-review.js";
-import { resolveQuestion, waitQuestion, resolveApproval, waitApproval } from "./pending.js";
-import { modelCanSeeImages, summarizeArgs, describeToolCall, findPreviewUrls, narrationForToolCalls } from "./narration.js";
-import { trimHistoryForModel, estimateContextTokens, messageTextForSummary, extractTextContent } from "./context-meter.js";
+import { resolveQuestion, waitQuestion, resolveApproval, waitApproval } from "./harness/pending.js";
+import { modelCanSeeImages, summarizeArgs, describeToolCall, findPreviewUrls, narrationForToolCalls } from "./harness/narration.js";
+import { trimHistoryForModel, estimateContextTokens, messageTextForSummary, extractTextContent } from "./harness/context-manager.js";
 import { buildWorkspaceContext } from "./workspace-context.js";
 
 /* combined từ kết quả của memory service (dạng chuỗi, hoặc object có
@@ -75,95 +74,6 @@ async function currentMemoryCombined(userId, fallback) {
 }
 
 /* Cầu nối cho execute: áp cổng quyền cho từng lời gọi tools.* từ đoạn code của model. */
-async function executeBridgeCall(name, args, ctx) {
-  const { emit, signal, profile, permissionMode, workspaceRoot, undoSink } = ctx;
-  let preview = null;
-  let diff = null;
-  try {
-    if (name === "edit" || name === "write") { preview = toolsMod.previewEdit(workspaceRoot, name, args); diff = preview.diff; }
-    else if (name === "patch") { preview = toolsMod.previewPatch(workspaceRoot, String(args.patch || "")); diff = preview.diff; }
-  } catch (e) { return `Lỗi: ${e.message}`; }
-  const perm = evaluatePermission(name, args, { profile, mode: permissionMode, workspaceRoot });
-  if (perm.effect === "deny") return `Bị chặn bởi quyền: ${perm.reason || "không được phép"}`;
-  if (perm.effect === "ask") {
-    const approvalId = crypto.randomUUID();
-    emit({
-      type: "approval.request", approvalId, toolName: `execute→${name}`,
-      argsSummary: summarizeArgs(name, args), diff: diff || undefined,
-      command: name === "shell" ? summarizeArgs(name, args) : undefined,
-      reason: perm.reason || "",
-    });
-    const approved = await waitApproval(approvalId, signal);
-    emit({ type: "approval.resolved", approvalId, decision: approved ? "allow" : "deny" });
-    if (!approved) return "Người dùng đã từ chối thực thi này trong đoạn code.";
-  }
-  try {
-    if (name === "edit" || name === "write") {
-      const before = fs.existsSync(preview.absPath) ? fs.readFileSync(preview.absPath, "utf8") : null;
-      const text = toolsMod.executeEdit(preview);
-      if (undoSink) undoSink.push({ path: preview.rel, before, after: preview.newContent });
-      return text;
-    }
-    if (name === "patch") {
-      const text = toolsMod.executePatch(preview);
-      if (undoSink) for (const f of preview.files) undoSink.push({ path: f.rel, before: f.before, after: f.after });
-      return text;
-    }
-    if (name === "websearch") return JSON.stringify(await searchWeb(String(args.query || "")));
-    if (name === "webfetch") return JSON.stringify(await fetchWebPage(String(args.url || ""), { format: args.format, timeout: args.timeout }));
-    if (name === "shell") return await toolsMod.runCommand(workspaceRoot, args);
-    return await toolsMod.executeReadTool(name, args, workspaceRoot, {
-      allowExternal: isPathOutsideWorkspace(args?.path || ".", workspaceRoot),
-    });
-  } catch (e) {
-    return `Lỗi: ${e.message}`;
-  }
-}
-
-function runExecuteCode({ code, timeout, emit, signal, profile, permissionMode, workspaceRoot, undoSink }) {
-  const timeoutMs = Math.min(300000, Math.max(1000, Math.floor(Number(timeout) || 120000)));
-  return new Promise((resolve) => {
-    const child = spawnChild(process.execPath, ["--max-old-space-size=128", EXECUTE_RUNNER_PATH], {
-      env: { PATH: process.env.PATH || "", NODE_NO_WARNINGS: "1" },
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    let settled = false;
-    const finish = (text, isError) => {
-      if (settled) return;
-      settled = true;
-      try { child.kill("SIGKILL"); } catch {}
-      resolve({ text, isError: !!isError });
-    };
-    const timer = setTimeout(() => finish("Đoạn code chạy quá thời gian cho phép và đã bị dừng.", true), timeoutMs);
-    timer.unref?.();
-    const done = (v, isError) => { clearTimeout(timer); finish(v, isError); };
-    child.on("error", (e) => done(`Lỗi khởi chạy execute: ${e.message}`, true));
-    child.on("exit", (c) => { if (!settled) done(`Tiến trình execute kết thúc sớm (mã ${c}).`, true); });
-    const rl = readlineMod.createInterface({ input: child.stdout, terminal: false });
-    rl.on("line", async (line) => {
-      let msg;
-      try { msg = JSON.parse(line); } catch { return; }
-      if (msg.type === "call") {
-        const text = await executeBridgeCall(String(msg.name || ""), msg.args || {}, { emit, signal, profile, permissionMode, workspaceRoot, undoSink }).catch((e) => `Lỗi: ${e.message}`);
-        try { child.stdin.write(JSON.stringify({ type: "result", id: msg.id, text }) + "\n"); } catch {}
-      } else if (msg.type === "done") {
-        const logs = Array.isArray(msg.logs) && msg.logs.length ? `\nconsole.log:\n${msg.logs.join("\n")}` : "";
-        done(`Kết quả: ${msg.result === null || msg.result === undefined ? "(không có giá trị trả về)" : msg.result}${logs}`.slice(0, 16000), false);
-      } else if (msg.type === "error") {
-        const logs = Array.isArray(msg.logs) && msg.logs.length ? `\nconsole.log:\n${msg.logs.join("\n")}` : "";
-        done(`Đoạn code báo lỗi: ${msg.message}${logs}`.slice(0, 16000), true);
-      }
-    });
-    child.stdin.write(JSON.stringify({ type: "init", code: String(code || "") }) + "\n");
-    if (signal) {
-      const onAbort = () => done("Đã dừng theo yêu cầu của người dùng.", true);
-      if (signal.aborted) onAbort();
-      else signal.addEventListener("abort", onAbort, { once: true });
-    }
-  });
-}
-
-
 async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permissionMode, systemPrompt, messages, emit, signal, userId = 0, depth = 0, goal = null, visionFallback = null, allowedModelIds = [], contextLimit = 0 }) {
   // Cặp provider/model có thể thay đổi trong lượt (vd chuyển sang model thị
   // giác dự phòng khi đọc ảnh); mọi lượt gọi model đều dùng cặp hiện tại.
@@ -336,7 +246,11 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
         catch (e) { previewError = e.message; }
       }
 
-      if (previewError) {
+      const preHook = await runPreToolHooks({ toolName, args, profile, permissionMode, workspaceRoot });
+      if (preHook?.block) {
+        resultText = preHook.block;
+        status = "error";
+      } else if (previewError) {
         resultText = `Lỗi: ${previewError}`;
         status = "error";
       } else {
@@ -586,6 +500,12 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
             try { emit({ type: "undo.snapshot", files: undoFiles }); } catch {}
           }
         }
+      }
+
+      {
+        const postHook = await runPostToolHooks({ toolName, args, resultText, status, profile, permissionMode, workspaceRoot });
+        if (typeof postHook?.resultText === "string") resultText = postHook.resultText;
+        if (typeof postHook?.status === "string") status = postHook.status;
       }
 
       // Ảnh đọc bằng công cụ read: đưa thành phần hình cho model thị giác ở lượt kế tiếp
