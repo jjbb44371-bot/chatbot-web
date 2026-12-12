@@ -1,0 +1,558 @@
+"use strict";
+/* ---------- Lệnh / (slash commands) ----------
+   Gõ / ở đầu ô nhập để mở palette; lệnh dựng sẵn chạy ngay tại trình duyệt,
+   lệnh tuỳ chỉnh nạp từ file Markdown trong workspace (xem GET /api/coding/commands):
+   $ARGUMENTS = toàn bộ đối số, $1..$n = từng đối số, khối !`lệnh` chạy qua máy chủ. */
+function parsePositionalArgs(s) {
+  const out = [];
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  let m;
+  while ((m = re.exec(String(s || "")))) out.push(m[1] ?? m[2] ?? m[3]);
+  return out;
+}
+
+function showShellApprovalCard(info) {
+  return new Promise((resolve) => {
+    const card = document.createElement("div");
+    card.className = "approval-card";
+    const titleEl = document.createElement("div");
+    titleEl.className = "approval-title";
+    titleEl.textContent = "Cần duyệt lệnh shell";
+    card.appendChild(titleEl);
+    if (info.reason) {
+      const r = document.createElement("div");
+      r.className = "approval-reason";
+      r.textContent = String(info.reason);
+      card.appendChild(r);
+    }
+    const cmdEl = document.createElement("pre");
+    cmdEl.className = "cmd";
+    cmdEl.textContent = String(info.command || "");
+    card.appendChild(cmdEl);
+    const actions = document.createElement("div");
+    actions.className = "approval-actions";
+    const allowBtn = document.createElement("button");
+    allowBtn.type = "button"; allowBtn.className = "btn btn-primary btn-sm"; allowBtn.textContent = "Duyệt";
+    const denyBtn = document.createElement("button");
+    denyBtn.type = "button"; denyBtn.className = "btn btn-danger btn-sm"; denyBtn.textContent = "Từ chối";
+    const done = (decision) => {
+      allowBtn.disabled = true; denyBtn.disabled = true;
+      const note = document.createElement("div");
+      note.className = "approval-resolved" + (decision === "deny" ? " denied" : "");
+      note.textContent = decision === "deny" ? "Đã từ chối" : "Đã duyệt";
+      actions.appendChild(note);
+      resolve(decision !== "deny");
+    };
+    allowBtn.addEventListener("click", async () => {
+      try {
+        await fetch("/api/coding/approvals/" + encodeURIComponent(info.approvalId), {
+          method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+          body: JSON.stringify({ decision: "allow" }),
+        });
+      } catch (e) {}
+      done("allow");
+    });
+    denyBtn.addEventListener("click", async () => {
+      try {
+        await fetch("/api/coding/approvals/" + encodeURIComponent(info.approvalId), {
+          method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+          body: JSON.stringify({ decision: "deny" }),
+        });
+      } catch (e) {}
+      done("deny");
+    });
+    actions.append(allowBtn, denyBtn);
+    card.appendChild(actions);
+    timeline.appendChild(card);
+    scrollTimeline();
+  });
+}
+
+async function execShellBlock(command) {
+  const base = { workspace: workspaceInput.value.trim() || DEFAULT_WORKSPACE, command, permissionMode: modeSelect.value || "ask" };
+  const callShell = async (extra) => {
+    const res = await fetch("/api/coding/commands/shell", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ ...base, ...extra }),
+    });
+    return { status: res.status, json: await res.json().catch(() => ({})) };
+  };
+  let { status, json } = await callShell({});
+  if (json.status === "approval_required") {
+    const ok = await showShellApprovalCard(json);
+    if (!ok) return "(Người dùng đã từ chối chạy lệnh shell trong mẫu lệnh.)";
+    ({ status, json } = await callShell({ approvalId: json.approvalId }));
+  }
+  if (status === 200 && json.status === "completed") return String(json.output || "");
+  if (json.status === "denied") return "(Lệnh shell đã bị từ chối.)";
+  return `(Không chạy được lệnh shell: ${json.detail || "lỗi" })`;
+}
+
+async function loadCustomCommands() {
+  customCommands = [];
+  if (!token) return;
+  try {
+    const ws = workspaceInput.value.trim() || DEFAULT_WORKSPACE;
+    const res = await fetch("/api/coding/commands?workspace=" + encodeURIComponent(ws), {
+      headers: { Authorization: "Bearer " + token },
+    });
+    if (res.status === 401) { expireAuth(); return; }
+    if (!res.ok) return;
+    const j = await res.json().catch(() => ({}));
+    customCommands = Array.isArray(j.commands) ? j.commands : [];
+  } catch (e) {}
+}
+
+function setSelectValue(sel, value) {
+  sel.value = value;
+  sel.dispatchEvent(new Event("input", { bubbles: true }));
+  sel.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function builtinCommands() {
+  return [
+    { name: "new", desc: "Phiên làm việc mới", run: () => newSessionBtn.click() },
+    { name: "sessions", desc: "Xem danh sách phiên làm việc", run: () => { sessionList.scrollIntoView({ behavior: "smooth", block: "nearest" }); setStatus("Chọn một phiên ở danh sách bên trái"); } },
+    {
+      name: "rename", desc: "Đổi tên phiên: /rename <tên mới>",
+      run: async (argsStr) => {
+        if (!currentSessionId) { appendErrorBubble("Chưa có phiên nào để đổi tên. Hãy gửi một nhiệm vụ trước."); return; }
+        if (!argsStr) { appendErrorBubble("Thiếu tên mới. Ví dụ: /rename Sửa lỗi đăng nhập"); return; }
+        const res = await fetch("/api/coding/sessions/" + encodeURIComponent(currentSessionId), {
+          method: "PATCH", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+          body: JSON.stringify({ title: argsStr }),
+        });
+        if (res.status === 401) { expireAuth(); return; }
+        if (!res.ok) { appendErrorBubble("Đổi tên phiên không thành công. Vui lòng thử lại sau ít phút."); return; }
+        await loadSessions();
+        setStatus("Đã đổi tên phiên");
+      },
+    },
+    {
+      name: "clear", desc: "Xoá ngữ cảnh hội thoại trong phiên hiện tại",
+      run: async () => {
+        if (!currentSessionId) { resetTimelineState(); return; }
+        const res = await fetch("/api/coding/sessions/" + encodeURIComponent(currentSessionId) + "/clear", {
+          method: "POST", headers: { Authorization: "Bearer " + token },
+        });
+        if (res.status === 401) { expireAuth(); return; }
+        if (!res.ok) { appendErrorBubble("Xoá ngữ cảnh không thành công. Vui lòng thử lại sau ít phút."); return; }
+        resetTimelineState();
+        appendAssistantText("Đã xoá ngữ cảnh hội thoại trong phiên này. Các tin nhắn trước đó không còn được gửi cho model nữa; lịch sử hiển thị vẫn giữ nguyên khi bạn mở lại phiên.");
+        setStatus("Đã xoá ngữ cảnh");
+      },
+    },
+    {
+      name: "compact", desc: "Tóm tắt ngữ cảnh cũ cho gọn",
+      run: async () => {
+        if (!currentSessionId) { appendErrorBubble("Chưa có phiên nào để tóm tắt. Hãy gửi một nhiệm vụ trước."); return; }
+        setStatus("Đang tóm tắt ngữ cảnh…");
+        const res = await fetch("/api/coding/sessions/" + encodeURIComponent(currentSessionId) + "/compact", {
+          method: "POST", headers: { Authorization: "Bearer " + token },
+        });
+        if (res.status === 401) { expireAuth(); return; }
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) { appendErrorBubble("Tóm tắt ngữ cảnh không thành công. Vui lòng thử lại sau ít phút."); setStatus("Sẵn sàng"); return; }
+        await openSession(currentSessionId);
+        appendAssistantText("Đã nén ngữ cảnh hội thoại bằng bản tóm tắt ở đầu phiên.");
+      },
+    },
+    {
+      name: "export", desc: "Tải transcript phiên (.md)",
+      run: async () => {
+        if (!currentSessionId) { appendErrorBubble("Chưa có phiên nào để xuất. Hãy gửi một nhiệm vụ trước."); return; }
+        const res = await fetch("/api/coding/sessions/" + encodeURIComponent(currentSessionId), {
+          headers: { Authorization: "Bearer " + token },
+        });
+        if (res.status === 401) { expireAuth(); return; }
+        if (!res.ok) { appendErrorBubble("Xuất transcript không thành công. Vui lòng thử lại sau ít phút."); return; }
+        const data = await res.json().catch(() => ({}));
+        const lines = [`# ${data.session?.title || "Phiên làm việc"}`, "", `Workspace: ${data.session?.workspace || ""}`, ""];
+        for (const ev of data.events || []) {
+          if (ev.kind === "text") lines.push(ev.role === "user" ? `## Bạn\n${ev.content || ""}` : `## AI\n${ev.content || ""}`, "");
+          else if (ev.kind === "tool") lines.push(`- Công cụ ${ev.payload?.toolName || ""}: ${ev.payload?.status || ""} ${ev.payload?.argsSummary || ""}`);
+        }
+        const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = "coding-session.md";
+        a.click();
+        URL.revokeObjectURL(a.href);
+      },
+    },
+    { name: "stop", desc: "Dừng lượt đang chạy", run: () => { if (abortController) { try { abortController.abort(); } catch (e) {} } } },
+    { name: "help", desc: "Liệt kê các lệnh /", run: () => appendAssistantText("Các lệnh gõ được trong ô nhiệm vụ:\n" + allSlashCommands().map((c) => `- /${c.name} — ${c.desc}`).join("\n")) },
+    { name: "model", desc: "Mở chọn model", run: () => openModelPicker() },
+    { name: "models", desc: "Mở chọn model", run: () => openModelPicker() },
+    {
+      name: "profile", desc: "Đổi chế độ làm việc: /profile build|plan|explore",
+      run: (argsStr) => {
+        if (!VALID_PROFILES.includes(argsStr)) { appendErrorBubble("Chế độ hợp lệ: build, plan, explore. Ví dụ: /profile plan"); return; }
+        setSelectValue(profileSelect, argsStr);
+        setStatus(`Chế độ làm việc: ${argsStr}`);
+      },
+    },
+    {
+      name: "mode", desc: "Đổi quyền: /mode ask|auto|accept",
+      run: (argsStr) => {
+        if (!VALID_MODES.includes(argsStr)) { appendErrorBubble("Chế độ quyền hợp lệ: ask, auto, accept. Ví dụ: /mode auto"); return; }
+        setSelectValue(modeSelect, argsStr);
+        setStatus(`Quyền hạn: ${argsStr}`);
+      },
+    },
+    {
+      name: "workspace", desc: "Đổi thư mục workspace: /workspace <đường dẫn>",
+      run: (argsStr) => {
+        if (!argsStr) { appendErrorBubble("Thiếu đường dẫn. Ví dụ: /workspace workspace/sample-app"); return; }
+        workspaceInput.value = argsStr;
+        workspaceInput.dispatchEvent(new Event("change", { bubbles: true }));
+        loadCustomCommands();
+        setStatus(`Workspace: ${argsStr}`);
+      },
+    },
+    { name: "thinking", desc: "Bật/tắt suy luận sâu (chỉ tài khoản)", run: () => setDeepThink(!deepThink) },
+    { name: "search", desc: "Bật/tắt tìm kiếm web (chỉ tài khoản)", run: () => setWebSearch(!webSearch) },
+    { name: "reload", desc: "Tải lại danh sách model, phiên và lệnh tuỳ chỉnh từ máy chủ", run: async () => { await loadModels(); await loadSessions(); await loadCustomCommands(); setStatus("Đã tải lại từ máy chủ"); } },
+    {
+      name: "btw",
+      desc: "Hỏi nhanh dựa ngữ cảnh phiên, không lưu lịch sử: /btw <câu hỏi>",
+      run: async (argsStr) => {
+        if (!argsStr) { appendErrorBubble("Thiếu câu hỏi. Ví dụ: /btw File nào xử lý đăng nhập?"); return; }
+        if (isStreaming) { appendErrorBubble("Đang có lượt chạy dở — hãy chờ lượt đó xong rồi hỏi nhanh."); return; }
+        appendUserBubble(`(hỏi nhanh) ${argsStr}`);
+        setStatus("Đang hỏi nhanh…");
+        try {
+          const res = await fetch("/api/coding/btw", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+            body: JSON.stringify({ sessionId: currentSessionId || undefined, question: argsStr, model: modelSelect.value || "" }),
+          });
+          const jj = await res.json().catch(() => ({}));
+          if (res.status === 401) { expireAuth(); return; }
+          if (!res.ok) { appendErrorBubble("Chưa hỏi nhanh được lúc này. Vui lòng thử lại sau ít phút."); return; }
+          appendAssistantText(`**Đáp nhanh**\n\n${jj.answer || ""}`);
+        } catch (e) {
+          appendErrorBubble("Không kết nối được máy chủ. Vui lòng kiểm tra lại đường truyền rồi thử lại.");
+        } finally {
+          if (token) setStatus("Sẵn sàng");
+        }
+      },
+    },
+    {
+      name: "init",
+      desc: "Tạo/cập nhật AGENTS.md trong workspace",
+      run: () => {
+        if (profileSelect.value !== "build") setSelectValue(profileSelect, "build");
+        sendTask("Hãy tạo hoặc cập nhật file AGENTS.md ở gốc workspace này theo mẫu chuẩn của dự án: gồm (1) giới thiệu ngắn về project và cấu trúc chính, (2) cách chạy và kiểm tra (các lệnh npm có sẵn trong package.json nếu có), (3) quy ước code và phong cách nổi bật quan sát được từ codebase, (4) các vùng/file không nên tự ý sửa. Trước khi viết, hãy đọc cấu trúc workspace và các file cấu hình liên quan. Nếu AGENTS.md đã tồn tại, giữ nguyên phần hữu ích và chỉ bổ sung phần còn thiếu. Sau đó báo cáo ngắn gọn những gì đã tạo/thêm.");
+      },
+    },
+    {
+      name: "undo",
+      desc: "Hoàn tác lượt sửa file gần nhất trong phiên",
+      run: async () => {
+        if (!currentSessionId) { appendErrorBubble("Chưa có phiên nào để hoàn tác. Hãy gửi một nhiệm vụ trước."); return; }
+        try {
+          const res = await fetch("/api/coding/sessions/" + encodeURIComponent(currentSessionId) + "/undo", {
+            method: "POST", headers: { Authorization: "Bearer " + token },
+          });
+          const jj = await res.json().catch(() => ({}));
+          if (res.status === 401) { expireAuth(); return; }
+          if (!res.ok) { appendErrorBubble("Hoàn tác không thành công. Vui lòng thử lại sau ít phút."); return; }
+          if (jj.status === "nothing") appendAssistantText(jj.detail || "Không có lượt sửa nào để hoàn tác trong phiên này.");
+          else appendAssistantText(`Đã hoàn tác lượt sửa gần nhất. File đã khôi phục: ${(jj.files || []).join(", ") || "—"}. Gõ /redo để làm lại.`);
+        } catch (e) { appendErrorBubble("Không kết nối được máy chủ. Vui lòng kiểm tra lại đường truyền rồi thử lại."); }
+      },
+    },
+    {
+      name: "redo",
+      desc: "Làm lại lượt vừa hoàn tác",
+      run: async () => {
+        if (!currentSessionId) { appendErrorBubble("Chưa có phiên nào để làm lại. Hãy gửi một nhiệm vụ trước."); return; }
+        try {
+          const res = await fetch("/api/coding/sessions/" + encodeURIComponent(currentSessionId) + "/redo", {
+            method: "POST", headers: { Authorization: "Bearer " + token },
+          });
+          const jj = await res.json().catch(() => ({}));
+          if (res.status === 401) { expireAuth(); return; }
+          if (!res.ok) { appendErrorBubble("Làm lại không thành công. Vui lòng thử lại sau ít phút."); return; }
+          if (jj.status === "nothing") appendAssistantText(jj.detail || "Không có lượt nào vừa hoàn tác để làm lại.");
+          else appendAssistantText(`Đã làm lại lượt sửa vừa hoàn tác. File đã áp dụng: ${(jj.files || []).join(", ") || "—"}.`);
+        } catch (e) { appendErrorBubble("Không kết nối được máy chủ. Vui lòng kiểm tra lại đường truyền rồi thử lại."); }
+      },
+    },
+    {
+      name: "fork",
+      desc: "Nhân bản phiên hiện tại thành phiên mới",
+      run: async () => {
+        if (!currentSessionId) { appendErrorBubble("Chưa có phiên nào để nhân bản. Hãy gửi một nhiệm vụ trước."); return; }
+        try {
+          const res = await fetch("/api/coding/sessions/" + encodeURIComponent(currentSessionId) + "/fork", {
+            method: "POST", headers: { Authorization: "Bearer " + token },
+          });
+          const jj = await res.json().catch(() => ({}));
+          if (res.status === 401) { expireAuth(); return; }
+          if (!res.ok || !jj.session?.id) { appendErrorBubble("Nhân bản phiên không thành công. Vui lòng thử lại sau ít phút."); return; }
+          await loadSessions();
+          await openSession(jj.session.id);
+          setStatus("Đã nhân bản phiên");
+        } catch (e) { appendErrorBubble("Không kết nối được máy chủ. Vui lòng kiểm tra lại đường truyền rồi thử lại."); }
+      },
+    },
+    {
+      name: "goal",
+      desc: "Đặt mục tiêu cho phiên (agent tự rà soát tới khi đạt): /goal <mục tiêu> · pause/resume/clear",
+      run: async (argsStr) => {
+        const trimmed = String(argsStr || "").trim();
+        if (!trimmed) { appendErrorBubble("Thiếu mục tiêu. Ví dụ: /goal Toàn bộ test xanh và không còn cảnh báo lint."); return; }
+        const sub = trimmed.toLowerCase();
+        if (["pause", "resume", "clear"].includes(sub)) {
+          if (!currentSessionId) { appendErrorBubble("Chưa có phiên nào để điều khiển mục tiêu. Hãy gửi một nhiệm vụ trước."); return; }
+          try {
+            const res = await fetch("/api/coding/sessions/" + encodeURIComponent(currentSessionId) + "/goal", {
+              method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+              body: JSON.stringify({ action: sub }),
+            });
+            const jj = await res.json().catch(() => ({}));
+            if (res.status === 401) { expireAuth(); return; }
+            if (!res.ok) { appendErrorBubble(jj.detail || "Chưa xử lý được mục tiêu lúc này. Vui lòng thử lại sau ít phút."); return; }
+            appendAssistantText(sub === "pause" ? "Đã tạm dừng mục tiêu của phiên này." : sub === "resume" ? "Đã tiếp tục theo dõi mục tiêu của phiên này." : "Đã xoá mục tiêu của phiên này.");
+          } catch (e) { appendErrorBubble("Không kết nối được máy chủ. Vui lòng kiểm tra lại đường truyền rồi thử lại."); }
+          return;
+        }
+        if (currentSessionId) {
+          try {
+            const res = await fetch("/api/coding/sessions/" + encodeURIComponent(currentSessionId) + "/goal", {
+              method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+              body: JSON.stringify({ action: "set", goal: trimmed }),
+            });
+            if (res.status === 401) { expireAuth(); return; }
+            if (!res.ok) { appendErrorBubble("Chưa đặt được mục tiêu lúc này. Vui lòng thử lại sau ít phút."); return; }
+          } catch (e) { appendErrorBubble("Không kết nối được máy chủ. Vui lòng kiểm tra lại đường truyền rồi thử lại."); return; }
+        }
+        if (isStreaming) { appendErrorBubble("Đang có lượt chạy dở — hãy chờ lượt đó xong rồi đặt mục tiêu mới."); return; }
+        sendTask(`Mục tiêu cần đạt:\n${trimmed}\n\nHãy thực hiện nhiệm vụ này cho tới khi mục tiêu đạt. Khi báo cáo cuối, nêu rõ bằng chứng đã đạt mục tiêu (file đã đổi, kết quả kiểm tra).`, { goal: trimmed });
+      },
+    },
+    {
+      name: "schedule",
+      desc: "Hẹn nhắc việc: /schedule add <5m|14:30> <nội dung> · list · pause/resume/delete <id>",
+      run: async (argsStr) => {
+        const trimmed = String(argsStr || "").trim();
+        const usage = "Cách dùng: /schedule add 5m <nội dung> · /schedule add 14:30 <nội dung> · /schedule list · /schedule pause|resume|delete <id ngắn>";
+        if (!trimmed) { appendAssistantText(usage); return; }
+        try {
+          if (trimmed === "list") {
+            const res = await fetch("/api/coding/schedules", { headers: { Authorization: "Bearer " + token } });
+            if (res.status === 401) { expireAuth(); return; }
+            const jj = await res.json().catch(() => ({}));
+            if (!res.ok) { appendErrorBubble("Chưa xem được danh sách lịch hẹn lúc này."); return; }
+            const list = Array.isArray(jj.schedules) ? jj.schedules : [];
+            if (!list.length) { appendAssistantText("Chưa có lịch hẹn nào."); return; }
+            const lines = list.map((sc) => `- \`${String(sc.id).slice(0, 8)}\` lúc ${new Date(sc.run_at).toLocaleString("vi-VN")} [${sc.status}] ${String(sc.prompt || "").slice(0, 80)}`);
+            appendAssistantText("**Lịch hẹn của bạn**\n" + lines.join("\n"));
+            return;
+          }
+          const actionMatch = trimmed.match(/^(pause|resume|delete)\s+(\S+)$/);
+          if (actionMatch) {
+            const res = await fetch("/api/coding/schedules/" + encodeURIComponent(actionMatch[2]) + "/" + actionMatch[1], {
+              method: "POST", headers: { Authorization: "Bearer " + token },
+            });
+            if (res.status === 401) { expireAuth(); return; }
+            if (!res.ok) { appendErrorBubble("Không tìm thấy lịch hẹn đó. Hãy xem lại bằng /schedule list."); return; }
+            appendAssistantText(actionMatch[1] === "delete" ? "Đã xoá lịch hẹn." : actionMatch[1] === "pause" ? "Đã tạm dừng lịch hẹn." : "Đã tiếp tục lịch hẹn.");
+            return;
+          }
+          const addMatch = trimmed.match(/^add\s+(?:(\d+)m|(\d{1,2}):(\d{2}))\s+([\s\S]+)$/);
+          if (addMatch) {
+            let runAt;
+            if (addMatch[1]) runAt = Date.now() + Number(addMatch[1]) * 60000;
+            else {
+              runAt = new Date();
+              runAt.setHours(Number(addMatch[2]), Number(addMatch[3]), 0, 0);
+              if (runAt.getTime() <= Date.now()) runAt.setDate(runAt.getDate() + 1);
+              runAt = runAt.getTime();
+            }
+            const res = await fetch("/api/coding/schedules", {
+              method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+              body: JSON.stringify({
+                prompt: addMatch[4].trim(),
+                runAt,
+                workspace: workspaceInput.value.trim() || DEFAULT_WORKSPACE,
+                sessionId: currentSessionId || undefined,
+                profile: profileSelect.value || "build",
+                mode: modeSelect.value || "ask",
+                model: modelSelect.value || undefined,
+              }),
+            });
+            const jj = await res.json().catch(() => ({}));
+            if (res.status === 401) { expireAuth(); return; }
+            if (!res.ok) { appendErrorBubble("Chưa hẹn được lúc này. Vui lòng thử lại sau ít phút."); return; }
+            appendAssistantText(`Đã hẹn lúc **${new Date(runAt).toLocaleString("vi-VN")}**: ${addMatch[4].trim()}`);
+            return;
+          }
+          appendAssistantText(usage);
+        } catch (e) {
+          appendErrorBubble("Không kết nối được máy chủ. Vui lòng kiểm tra lại đường truyền rồi thử lại.");
+        }
+      },
+    },
+    {
+      name: "mcp",
+      desc: "Xem trạng thái các máy chủ MCP và công cụ của chúng",
+      run: async () => {
+        setStatus("Đang kiểm tra máy chủ MCP…");
+        try {
+          const res = await fetch("/api/coding/mcp/status", { headers: { Authorization: "Bearer " + token } });
+          if (res.status === 401) { expireAuth(); return; }
+          const jj = await res.json().catch(() => ({}));
+          if (!res.ok) { appendErrorBubble("Chưa xem được trạng thái MCP lúc này. Vui lòng thử lại sau ít phút."); return; }
+          const servers = Array.isArray(jj.servers) ? jj.servers : [];
+          if (!servers.length) {
+            appendAssistantText("Chưa khai báo máy chủ MCP nào. (Quản trị viên khai trong file cấu hình MCP của dự án.)");
+            return;
+          }
+          const statusLabel = (st) => st === "connected" ? "đã kết nối" : st === "disabled" ? "đã tắt" : "lỗi kết nối";
+          const lines = servers.map((sv) => {
+            const toolsTxt = (sv.tools || []).length ? (sv.tools || []).join(", ") : "(chưa có công cụ)";
+            const errTxt = sv.error ? ` — ${sv.error}` : "";
+            return `- **${sv.name}** [${statusLabel(sv.status)}${sv.transport ? ", " + sv.transport : ""}${sv.era ? ", era " + sv.era : ""}${sv.trusted ? ", tin cậy" : ""}]${errTxt}: ${toolsTxt}`;
+          });
+          appendAssistantText("**Máy chủ MCP**\n" + lines.join("\n"));
+        } catch (e) {
+          appendErrorBubble("Không kết nối được máy chủ. Vui lòng kiểm tra lại đường truyền rồi thử lại.");
+        } finally {
+          if (token) setStatus("Sẵn sàng");
+        }
+      },
+    },
+    {
+      name: "agents", desc: "Liệt kê chế độ agent hiện có",
+      run: () => {
+        appendAssistantText("**Các chế độ agent của trang Code**\n- `build` — được sửa file và chạy lệnh kiểm tra theo quyền đã chọn.\n- `plan` — chỉ phân tích và đề xuất kế hoạch, không sửa file.\n- `explore` — chỉ tìm kiếm và đọc để trả lời câu hỏi về codebase.\n\nĐổi nhanh bằng `/profile build`, `/profile plan` hoặc `/profile explore`.");
+        profileSelect.focus();
+      },
+    },
+    {
+      name: "usage", desc: "Thống kê phiên hiện tại",
+      run: () => appendAssistantText([
+        "**Thống kê phiên hiện tại**",
+        `- Model: ${modelSelect.value || "chưa chọn"}`,
+        `- Workspace: ${workspaceInput.value.trim() || DEFAULT_WORKSPACE}`,
+        `- Chế độ: ${profileSelect.value} · Quyền: ${modeSelect.value}`,
+        `- Số phiên đã lưu: ${sessionsCache.length}`,
+        `- Số thẻ công cụ trong phiên này: ${toolCards.size}`,
+        `- Số yêu cầu duyệt: ${approvalCards.size}`,
+      ].join("\n")),
+    },
+    {
+      name: "diff", desc: "Xem các thay đổi file trong phiên này",
+      run: () => {
+        const diffs = [];
+        toolCards.forEach((refs) => {
+          const t = refs.diffBox?.textContent?.trim();
+          if (t) diffs.push(t);
+        });
+        if (!diffs.length) { appendAssistantText("Chưa có thay đổi file nào trong phiên này."); return; }
+        appendAssistantText("```diff\n" + diffs.join("\n\n") + "\n```");
+      },
+    },
+    {
+      name: "test", desc: "Chạy kiểm tra của workspace qua shell",
+      run: () => {
+        if (profileSelect.value !== "build") setSelectValue(profileSelect, "build");
+        sendTask("Hãy chạy kiểm tra của workspace bằng shell (npm test nếu có, không thì npm run check) và báo cáo kết quả ngắn gọn.");
+      },
+    },
+    {
+      name: "review", desc: "Review code tìm lỗi và test còn thiếu: /review <đối tượng>",
+      run: (argsStr) => {
+        setSelectValue(profileSelect, "plan");
+        sendTask(`Review ${argsStr || "workspace hiện tại"} for bugs and missing tests. Report bugs first, then missing tests. Hãy dùng grep/read để kiểm tra trước khi kết luận.`);
+      },
+    },
+  ];
+}
+
+function allSlashCommands() {
+  const list = builtinCommands().map((c) => ({ kind: "builtin", name: c.name, desc: c.desc, run: c.run }));
+  for (const c of customCommands) list.push({ kind: "custom", name: c.name, desc: c.description || "Lệnh tuỳ chỉnh", cmd: c });
+  return list;
+}
+
+function slashQuery() {
+  const v = taskInput.value;
+  if (!v.startsWith("/") || v.includes("\n")) return null;
+  const sp = v.indexOf(" ");
+  return (sp === -1 ? v.slice(1) : v.slice(1, sp)).toLowerCase();
+}
+
+function closePalette() {
+  commandPalette.style.display = "none";
+  paletteItems = [];
+  paletteIndex = 0;
+}
+
+function renderPalette() {
+  const q = slashQuery();
+  if (q === null) { closePalette(); return; }
+  paletteItems = allSlashCommands().filter((c) => c.name.toLowerCase().includes(q));
+  if (!paletteItems.length) {
+    commandPalette.innerHTML = '<div class="command-empty">Không tìm thấy lệnh phù hợp</div>';
+    commandPalette.style.display = "";
+    paletteIndex = 0;
+    return;
+  }
+  paletteIndex = Math.min(Math.max(paletteIndex, 0), paletteItems.length - 1);
+  commandPalette.innerHTML = "";
+  paletteItems.forEach((c, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "command-item" + (i === paletteIndex ? " active" : "");
+    const nm = document.createElement("span");
+    nm.className = "cmd-name";
+    nm.textContent = "/" + c.name;
+    const ds = document.createElement("span");
+    ds.className = "cmd-desc";
+    ds.textContent = c.desc || "";
+    b.append(nm, ds);
+    b.addEventListener("click", () => { paletteIndex = i; executePaletteSelection(); });
+    commandPalette.appendChild(b);
+  });
+  commandPalette.style.display = "";
+}
+
+async function runCustomCommand(cmd, argsStr) {
+  if (cmd.agent && VALID_PROFILES.includes(cmd.agent)) setSelectValue(profileSelect, cmd.agent);
+  if (cmd.model && [...modelSelect.options].some((o) => o.value === cmd.model)) modelSelect.value = cmd.model;
+  const positional = parsePositionalArgs(argsStr);
+  let prompt = String(cmd.template || "");
+  const blocks = [...prompt.matchAll(/!`([^`]+)`/g)];
+  for (const m of blocks) {
+    const cmdStr = m[1].replaceAll("$ARGUMENTS", argsStr).replace(/\$(\d+)/g, (_, n) => positional[Number(n) - 1] || "");
+    const out = await execShellBlock(cmdStr);
+    prompt = prompt.replace(m[0], out);
+  }
+  const hadPlaceholder = /\$ARGUMENTS|\$\d+/.test(String(cmd.template || ""));
+  prompt = prompt.replaceAll("$ARGUMENTS", argsStr).replace(/\$(\d+)/g, (_, n) => positional[Number(n) - 1] || "");
+  if (!hadPlaceholder && argsStr) prompt += `\n\n${argsStr}`;
+  saveSettings();
+  sendTask(prompt.trim());
+}
+
+async function executePaletteSelection() {
+  const c = paletteItems[paletteIndex];
+  if (!c) return;
+  const raw = taskInput.value;
+  const sp = raw.indexOf(" ");
+  const argsStr = sp === -1 ? "" : raw.slice(sp + 1).trim();
+  closePalette();
+  taskInput.value = "";
+  autoResizeTextarea();
+  try {
+    if (c.kind === "builtin") await c.run(argsStr);
+    else await runCustomCommand(c.cmd, argsStr);
+  } catch (e) {
+    appendErrorBubble("Không thực thi được lệnh này. Vui lòng thử lại sau ít phút.");
+  }
+}
