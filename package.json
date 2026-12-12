@@ -1,14 +1,15 @@
 {
   "name": "chatbot-fullstack-node",
   "version": "2.0.0",
-  "description": "Chatbot AI full-stack bằng Node.js: HTTP API + SSE streaming + SQLite (node:sqlite) + dotenv cho cấu hình phía máy chủ.",
+  "description": "Chatbot AI full-stack b\u1eb1ng Node.js: HTTP API + SSE streaming + SQLite (node:sqlite) + dotenv cho c\u1ea5u h\u00ecnh ph\u00eda m\u00e1y ch\u1ee7.",
   "main": "src/server.js",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "check": "node --check src/server.js && node --check src/security/guardrails.js && node --check src/services/search.js && node --check src/services/attachments.js && node --check public/app.js && node --check public/js/code/*.js && node --check coding-agent/src/agent/tools.js && node --check coding-agent/src/agent/tool-registry.js && node --check coding-agent/src/agent/loop.js && node --check coding-agent/src/agent/permissions.js && node --check coding-agent/src/services/llm.js && node --check coding-agent/src/services/search.js && node --check coding-agent/src/services/background-jobs.js && node --check coding-agent/src/services/skills.js && node --check coding-agent/src/services/memory.js && node --check coding-agent/src/services/mcp-client.js && node --check coding-agent/src/services/providers.js && node --check coding-agent/src/services/browser.js && node --check coding-agent/src/services/execute-runner.js && node --check coding-agent/src/security/guardrails.js && node --check coding-agent/src/db.js"
+    "check": "for f in $(find src coding-agent/src public/js/code -name '*.js' | sort); do node --check \"$f\" || exit 1; done && node --check public/app.js",
+    "build:css": "tailwindcss -i public/tailwind-chat.input.css -o public/tailwind-chat.css && tailwindcss -i public/tailwind-code.input.css -o public/tailwind-code.css"
   },
   "engines": {
     "node": ">=22"
@@ -22,5 +23,9 @@
     "htmlparser2": "^12.0.0",
     "pdfjs-dist": "^6.5.438",
     "picomatch": "^4.0.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "tailwindcss": "^4.3.5"
   }
 }
