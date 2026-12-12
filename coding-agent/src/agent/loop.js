@@ -517,6 +517,52 @@ function runExecuteCode({ code, timeout, emit, signal, profile, permissionMode, 
   });
 }
 
+function describeToolCall(toolName, args) {
+  const pathOf = () => String(args?.path || "").slice(0, 80);
+  switch (toolName) {
+    case "read": return `đọc ${pathOf() || "file"}`;
+    case "glob": return `tìm file theo mẫu ${String(args?.pattern || "").slice(0, 60)}`;
+    case "grep": return `tìm "${String(args?.pattern || "").slice(0, 40)}" trong mã nguồn`;
+    case "edit": return `sửa ${pathOf()}`;
+    case "write": return `ghi file ${pathOf()}`;
+    case "patch": return "áp bản vá nhiều file";
+    case "shell": return `chạy lệnh ${summarizeArgs(toolName, args)}`;
+    case "websearch": return `tìm kiếm trên web: ${String(args?.query || "").slice(0, 60)}`;
+    case "webfetch": return `mở trang ${String(args?.url || "").slice(0, 80)}`;
+    case "question": return "hỏi bạn một câu";
+    case "skill": return `nạp kỹ năng ${String(args?.id || "")}`;
+    case "subagent": return `giao việc con cho subagent (${args?.profile || "explore"})`;
+    case "execute": return "chạy đoạn code điều phối công cụ";
+    case "browser_open": return `mở trang bằng trình duyệt: ${String(args?.url || "").slice(0, 80)}`;
+    case "browser_act": return `thao tác trên trang (${args?.action || ""})`;
+    case "browser_snapshot": return "chụp lại cấu trúc trang";
+    case "browser_screenshot": return "chụp ảnh màn hình trang";
+    case "browser_close": return "đóng trang trình duyệt";
+    case "worktree_create": return `tạo worktree ${args?.name || ""}`;
+    case "worktree_list": return "liệt kê worktree";
+    case "worktree_remove": return `xoá worktree ${args?.name || ""}`;
+    case "shell_status": return "xem tiến trình nền";
+    case "shell_kill": return "dừng tiến trình nền";
+    case "shell_write": return "gửi dữ liệu vào tiến trình nền";
+    default: return toolName;
+  }
+}
+
+/* Câu cập nhật dự phòng khi model không viết chữ kèm lời gọi công cụ: vòng
+   lặp tự nói một câu ngắn dựa trên các công cụ sắp gọi để người dùng không
+   phải nhìn màn hình im lặng (câu này chỉ hiển thị trực tiếp, không lưu
+   vào lịch sử hội thoại). */
+function narrationForToolCalls(toolCalls) {
+  const phrases = [];
+  for (const tc of toolCalls.slice(0, 3)) {
+    const name = tc.function?.name || "";
+    let args = {};
+    try { args = parseToolArgs(tc); } catch {}
+    phrases.push(describeToolCall(name, args));
+  }
+  return phrases.length ? `Tôi sẽ ${phrases.join(", ")}.` : "";
+}
+
 async function runAgent({ apiKey, model, workspaceRoot, profile, permissionMode, systemPrompt, messages, emit, signal, userId = 0, depth = 0, goal = null }) {
   const tools = [...toolsForProfile(profile, depth)];
   try { tools.push(...await mcpClient.getToolDefinitions()); } catch {}
@@ -588,9 +634,13 @@ async function runAgent({ apiKey, model, workspaceRoot, profile, permissionMode,
     // Phần chữ model viết kèm lời gọi công cụ là câu cập nhật cho người dùng
     // trong lúc làm việc: phát ra và lưu vào phiên (như các phần text/tool
     // xen kẽ trong một phiên của OpenCode), thay vì im lặng chờ tới cuối.
-    const accompanyingText = stripToolMarkup(msg?.content || "").trim();
-    if (accompanyingText) {
-      emit({ type: "text.delta", text: accompanyingText + "\n\n", persist: true });
+    // Model không viết chữ kèm thì vòng lặp tự nói một câu ngắn (không lưu).
+    const modelText = stripToolMarkup(msg?.content || "").trim();
+    if (modelText) {
+      emit({ type: "text.delta", text: modelText + "\n\n", persist: true });
+    } else {
+      const fallbackText = narrationForToolCalls(toolCalls);
+      if (fallbackText) emit({ type: "text.delta", text: fallbackText + "\n\n" });
     }
 
     for (const tc of toolCalls) {
