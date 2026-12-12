@@ -76,12 +76,17 @@
   <p id="modeWarning" class="mode-warning" style="display:none">⚠ Chế độ “Chấp nhận tất cả”: agent tự sửa file và chạy lệnh mà không hỏi. Chỉ dùng trong thư mục bạn tin tưởng.</p>
 
   <div class="layout">
+    <div id="sessionsBackdrop" class="sessions-backdrop"></div>
     <aside class="sessions-pane">
       <button id="newSessionBtn" class="btn btn-primary btn-sm" type="button">＋ Phiên làm việc mới</button>
       <div id="sessionList" class="session-list"></div>
     </aside>
 
     <main class="chat-pane">
+      <div class="chat-head">
+        <button id="sessionsToggleBtn" class="btn btn-ghost btn-sm" type="button" aria-expanded="true">☰ Phiên làm việc</button>
+        <span id="currentSessionLabel" class="s-meta"></span>
+      </div>
       <section id="timeline" class="timeline"></section>
       <div id="filePalette" class="command-palette" style="display:none"></div>
       <div id="commandPalette" class="command-palette" style="display:none"></div>
