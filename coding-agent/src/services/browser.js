@@ -43,12 +43,12 @@ const BROWSER_TOOLS = [
     type: "function",
     function: {
       name: "browser_open",
-      description: "Mở một trang web bằng trình duyệt headless và trả về bản chụp cấu trúc trang (tiêu đề, liên kết, nút, ô nhập kèm mã tham chiếu e0, e1...). Dùng mã tham chiếu để click/gõ ở browser_act.",
+      description: "Mở một trang web bằng trình duyệt headless và trả về bản chụp cấu trúc trang (tiêu đề, liên kết, nút, ô nhập kèm mã tham chiếu e0, e1...). Dùng mã tham chiếu để click/gõ ở browser_act. Hãy tự chọn nhân trình duyệt (engine) phù hợp với công việc ngay khi mở: chỉ đọc tài liệu, bấm liên kết hay điền form cơ bản thì chọn h5i (nhẹ nhất); trang thường cần chạy JavaScript thì chọn lightpanda hoặc obscura; cần độ tương thích cao nhất thì chọn chrome. Chỉ truyền engine khi đã cân nhắc; bỏ qua hoặc để \"auto\" thì hệ thống tự dùng nhân đầu tiên có sẵn theo thứ tự chrome → lightpanda → obscura → h5i.",
       parameters: {
         type: "object",
         properties: {
           url: { type: "string", description: "URL http/https cần mở" },
-          engine: { type: "string", enum: ["auto", "chrome", "lightpanda", "obscura", "h5i"], description: "Nhân trình duyệt dùng để mở: \"auto\" (mặc định; ưu tiên chrome → lightpanda → obscura → h5i) hoặc chọn tay một nhân cụ thể. Chọn tay nhân chưa cài sẽ báo lỗi rõ ràng chứ không tự chuyển sang nhân khác." },
+          engine: { type: "string", enum: ["auto", "chrome", "lightpanda", "obscura", "h5i"], description: "Nhân trình duyệt: hãy tự chọn theo công việc — \"h5i\" cho việc cơ bản (đọc trang, bấm liên kết, điền form đơn giản), \"lightpanda\"/\"obscura\" cho trang cần JavaScript, \"chrome\" cho độ tương thích cao nhất. Bỏ qua hoặc \"auto\" = hệ thống tự chọn nhân đầu tiên có sẵn. Chọn nhân chưa cài sẽ báo lỗi rõ ràng chứ không tự chuyển sang nhân khác." },
         },
         required: ["url"],
       },

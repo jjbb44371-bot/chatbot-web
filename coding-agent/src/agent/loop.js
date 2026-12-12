@@ -18,6 +18,7 @@ import * as backgroundJobs from "../services/background-jobs.js";
 import * as skillsMod from "../services/skills.js";
 import * as mcpClient from "../services/mcp-client.js";
 import * as browserSvc from "../services/browser.js";
+import * as providersSvc from "../services/providers.js";
 import { spawn as spawnChild } from "node:child_process";
 import readlineMod from "node:readline";
 const EXECUTE_RUNNER_PATH = path.join(__dirname, "..", "services", "execute-runner.js");
@@ -273,12 +274,13 @@ const SUBAGENT_TOOL = {
   type: "function",
   function: {
     name: "subagent",
-    description: "Mở một lượt agent con độc lập để làm một nhiệm vụ con khép kín, rồi trả kết quả tóm tắt về cho bạn. profile gồm build (được sửa), plan (chỉ phân tích), explore (chỉ tìm/đọc) và không cao hơn chế độ hiện tại. Dùng cho việc tách biệt rõ ràng như lập bản đồ thư mục hay rà soát một phần code; đừng dùng cho việc nhỏ làm ngay được.",
+    description: "Mở một lượt agent con độc lập để làm một nhiệm vụ con khép kín, rồi trả kết quả tóm tắt về cho bạn. profile gồm build (được sửa), plan (chỉ phân tích), explore (chỉ tìm/đọc) và không cao hơn chế độ hiện tại. Dùng cho việc tách biệt rõ ràng như lập bản đồ thư mục hay rà soát một phần code; đừng dùng cho việc nhỏ làm ngay được. Tự chọn model cho việc con khi cần năng lực khác hẳn (ví dụ phân tích ảnh cần model thị giác): truyền model=<id trong danh sách model khả dụng ở ngữ cảnh hệ thống>; bỏ trống thì subagent dùng cùng model với bạn.",
     parameters: {
       type: "object",
       properties: {
         profile: { type: "string", enum: ["build", "plan", "explore"], description: "Chế độ của subagent" },
         task: { type: "string", description: "Mô tả nhiệm vụ con đầy đủ, tự chứa (subagent không thấy hội thoại này)" },
+        model: { type: "string", description: "Tuỳ chọn: id model cho subagent khi việc con cần model khác (ví dụ model thị giác để phân tích ảnh). Chỉ dùng id trong danh sách model khả dụng ở ngữ cảnh hệ thống." },
       },
       required: ["profile", "task"],
     },
@@ -412,7 +414,7 @@ function summarizeArgs(toolName, args) {
   }
   if (toolName === "question") return String(args?.question || "").slice(0, 200);
   if (toolName === "execute") return String(args?.code || "").split("\n")[0].slice(0, 120);
-  if (toolName === "browser_open") return String(args?.url || "");
+  if (toolName === "browser_open") return String(args?.url || "") + (args?.engine && args.engine !== "auto" ? ` [engine: ${args.engine}]` : "");
   if (toolName === "browser_act") return `${args?.action || ""} ${args?.ref || ""}`.trim();
   if (toolName === "browser_snapshot" || toolName === "browser_screenshot" || toolName === "browser_close") return String(args?.pageId || "*");
   if (toolName === "subagent") return `${args?.profile || ""}: ${String(args?.task || "").slice(0, 120)}`;
@@ -563,7 +565,7 @@ function narrationForToolCalls(toolCalls) {
   return phrases.length ? `Tôi sẽ ${phrases.join(", ")}.` : "";
 }
 
-async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permissionMode, systemPrompt, messages, emit, signal, userId = 0, depth = 0, goal = null, visionFallback = null }) {
+async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permissionMode, systemPrompt, messages, emit, signal, userId = 0, depth = 0, goal = null, visionFallback = null, allowedModelIds = [] }) {
   // Cặp provider/model có thể thay đổi trong lượt (vd chuyển sang model thị
   // giác dự phòng khi đọc ảnh); mọi lượt gọi model đều dùng cặp hiện tại.
   let currentProvider = provider;
@@ -781,15 +783,28 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
                       else emit(ev);
                     } catch {}
                   };
+                  // AI tự chọn model cho việc con khi cần năng lực khác (vd model thị giác):
+                  let subProvider = currentProvider;
+                  let subModel = currentModel;
+                  let usedModelNote = "";
+                  if (args.model && String(args.model) !== "auto") {
+                    const resolvedSub = await providersSvc.resolveProvider(String(args.model)).catch(() => null);
+                    const okSub = resolvedSub && (!allowedModelIds.length || allowedModelIds.includes(resolvedSub.encodedId) || allowedModelIds.includes(resolvedSub.modelId));
+                    if (okSub) {
+                      subProvider = resolvedSub.provider;
+                      subModel = resolvedSub.modelId;
+                      usedModelNote = resolvedSub.encodedId;
+                    }
+                  }
                   const sub = await runAgent({
-                    provider: currentProvider, apiKey, model: currentModel, workspaceRoot, profile: subProfile, permissionMode,
+                    provider: subProvider, apiKey, model: subModel, workspaceRoot, profile: subProfile, permissionMode,
                     messages: [
                       { role: "system", content: [buildCodingGuardrails(), buildWorkspaceContext(workspaceRoot), subInstructions[subProfile], "Bạn là subagent được mở để làm đúng nhiệm vụ con dưới đây. Kết quả cuối chỉ gồm phần tóm tắt dành cho lượt chính — viết gọn, nêu file/đã kiểm tra gì, không lời chào."].filter(Boolean).join("\n\n") },
                       { role: "user", content: String(args?.task || "") },
                     ],
-                    emit: subEmit, signal, userId, depth: depth + 1, goal: null, visionFallback,
+                    emit: subEmit, signal, userId, depth: depth + 1, goal: null, visionFallback, allowedModelIds,
                   });
-                  resultText = `Kết quả từ subagent (${subProfile}):\n${sub.finalText}`;
+                  resultText = `Kết quả từ subagent (${subProfile}${usedModelNote ? ", model " + usedModelNote : ""}):\n${sub.finalText}`;
                 }
               }
               else if (toolName === "websearch") resultText = JSON.stringify(await searchWeb(String(args.query || "")));

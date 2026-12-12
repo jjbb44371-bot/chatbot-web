@@ -904,6 +904,8 @@ async function handleCodingChat(req, res) {
     }
   }
 
+  const allowedModelIds = [...(await resolveAllowedModels().catch(() => new Set()))];
+
   const wsInput = String(body.workspace || "workspace/sample-app");
   const wsCandidates = path.isAbsolute(wsInput) ? [wsInput]
     : [path.join(ROOT_DIR, "coding-agent", wsInput), path.join(ROOT_DIR, wsInput)];
@@ -964,6 +966,11 @@ async function handleCodingChat(req, res) {
         mcpSkills.map((s) => `- ${s.id}: ${s.description || "(không có mô tả)"}`).join("\n");
     }
   } catch {}
+  if (allowedModelIds.length) {
+    const shownModels = allowedModelIds.slice(0, 25);
+    system += "\n\nModel khả dụng để tự chọn cho subagent khi việc con cần model khác (truyền vào tham số model của công cụ subagent): " +
+      shownModels.join(", ") + (allowedModelIds.length > shownModels.length ? ` và ${allowedModelIds.length - shownModels.length} model khác` : "");
+  }
 
   res.writeHead(200, {
     "Content-Type": "text/event-stream; charset=utf-8",
@@ -1002,7 +1009,7 @@ async function handleCodingChat(req, res) {
         ...historyTexts,
         { role: "user", content: task },
       ],
-      emit, signal: abort.signal, userId: authUser.id, goal: activeGoal, visionFallback,
+      emit, signal: abort.signal, userId: authUser.id, goal: activeGoal, visionFallback, allowedModelIds,
     });
     for (const chunk of (finalText.match(/[\s\S]{1,40}/g) || []))
       emit({ type: "text.delta", text: chunk });
