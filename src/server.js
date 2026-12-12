@@ -933,7 +933,9 @@ async function handleCodingChat(req, res) {
   const emit = (event) => {
     try { res.write(`data: ${JSON.stringify(event)}\n\n`); } catch {}
     try {
-      if (event.type === "tool.update" && event.part)
+      if (event.type === "text.delta" && event.persist && event.text)
+        codingDb.appendEvent(session.id, "text", { role: "assistant", content: String(event.text).trim() });
+      else if (event.type === "tool.update" && event.part)
         codingDb.appendEvent(session.id, "tool", { payload: event.part });
       else if (event.type === "approval.request")
         codingDb.appendEvent(session.id, "approval", { payload: { ...event, status: "pending" } });

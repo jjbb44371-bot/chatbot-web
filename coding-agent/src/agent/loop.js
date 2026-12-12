@@ -585,6 +585,14 @@ async function runAgent({ apiKey, model, workspaceRoot, profile, permissionMode,
 
     messages.push(msg?.tool_calls?.length ? msg : { role: "assistant", content: "", tool_calls: toolCalls });
 
+    // Phần chữ model viết kèm lời gọi công cụ là câu cập nhật cho người dùng
+    // trong lúc làm việc: phát ra và lưu vào phiên (như các phần text/tool
+    // xen kẽ trong một phiên của OpenCode), thay vì im lặng chờ tới cuối.
+    const accompanyingText = stripToolMarkup(msg?.content || "").trim();
+    if (accompanyingText) {
+      emit({ type: "text.delta", text: accompanyingText + "\n\n", persist: true });
+    }
+
     for (const tc of toolCalls) {
       const toolName = tc.function?.name || "";
       const args = parseToolArgs(tc);
