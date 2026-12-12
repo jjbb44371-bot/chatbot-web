@@ -25,10 +25,10 @@ const EXECUTE_RUNNER_PATH = path.join(__dirname, "..", "services", "execute-runn
 const MAX_MODEL_ROUNDS = 20;
 const MAX_GOAL_ATTEMPTS = 3;
 
-async function reviewGoal({ apiKey, model, goal, finalText, signal }) {
+async function reviewGoal({ provider, apiKey, model, goal, finalText, signal }) {
   try {
     const res = await callChatNonStream({
-      apiKey, model, temperature: 0,
+      provider, apiKey, model, temperature: 0,
       messages: [
         { role: "system", content: "Bạn là người rà soát độc lập. Chỉ trả về JSON đúng dạng {achieved: true hoặc false, reason: lý do ngắn bằng tiếng Việt}. achieved=true chỉ khi báo cáo dưới đây chứng minh MỌI phần của mục tiêu đã đạt; còn nghi ngờ thì false." },
         { role: "user", content: `Mục tiêu:\n${goal}\n\nBáo cáo kết quả của lượt làm:\n${String(finalText || "").slice(0, 6000)}` },
@@ -563,7 +563,7 @@ function narrationForToolCalls(toolCalls) {
   return phrases.length ? `Tôi sẽ ${phrases.join(", ")}.` : "";
 }
 
-async function runAgent({ apiKey, model, workspaceRoot, profile, permissionMode, systemPrompt, messages, emit, signal, userId = 0, depth = 0, goal = null }) {
+async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permissionMode, systemPrompt, messages, emit, signal, userId = 0, depth = 0, goal = null }) {
   const tools = [...toolsForProfile(profile, depth)];
   try { tools.push(...await mcpClient.getToolDefinitions()); } catch {}
   let finalText = null;
@@ -577,7 +577,7 @@ async function runAgent({ apiKey, model, workspaceRoot, profile, permissionMode,
   let doomCount = 0;
 
   const callModel = (withTools, msgs) => callChatNonStream({
-    apiKey, model, messages: msgs,
+    provider, apiKey, model, messages: msgs,
     tools: withTools ? tools : undefined,
     toolChoice: "auto",
     maxTokens: 8192, temperature: 0.3, signal,
@@ -605,7 +605,7 @@ async function runAgent({ apiKey, model, workspaceRoot, profile, permissionMode,
       finalText = stripToolMarkup(msg?.content || "");
       if (goal && goalAttempt < MAX_GOAL_ATTEMPTS) {
         goalAttempt++;
-        const review = await reviewGoal({ apiKey, model, goal, finalText, signal });
+        const review = await reviewGoal({ provider, apiKey, model, goal, finalText, signal });
         goalAchieved = review.achieved;
         emit({ type: "goal.review", goal, verdict: review.achieved ? "achieved" : "not_yet", reason: review.reason, attempt: goalAttempt });
         if (review.achieved) {
@@ -778,7 +778,7 @@ async function runAgent({ apiKey, model, workspaceRoot, profile, permissionMode,
                     } catch {}
                   };
                   const sub = await runAgent({
-                    apiKey, model, workspaceRoot, profile: subProfile, permissionMode,
+                    provider, apiKey, model, workspaceRoot, profile: subProfile, permissionMode,
                     messages: [
                       { role: "system", content: [buildCodingGuardrails(), buildWorkspaceContext(workspaceRoot), subInstructions[subProfile], "Bạn là subagent được mở để làm đúng nhiệm vụ con dưới đây. Kết quả cuối chỉ gồm phần tóm tắt dành cho lượt chính — viết gọn, nêu file/đã kiểm tra gì, không lời chào."].filter(Boolean).join("\n\n") },
                       { role: "user", content: String(args?.task || "") },
@@ -853,7 +853,7 @@ async function runAgent({ apiKey, model, workspaceRoot, profile, permissionMode,
       content: "Hãy trả lời câu hỏi của người dùng ngay bây giờ dựa trên toàn bộ ngữ cảnh và kết quả công cụ đã có. Không gọi thêm công cụ, không xuất bất kỳ cú pháp tool_call nào.",
     }];
     const res = await callChatNonStream({
-      apiKey, model, messages: trimHistoryForModel(finalMessages),
+      provider, apiKey, model, messages: trimHistoryForModel(finalMessages),
       maxTokens: 8192, temperature: 0.3, signal,
     });
     if (!res.ok) {

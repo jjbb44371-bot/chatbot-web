@@ -35,6 +35,17 @@
   imported), and `@lydell/node-pty` (real PTY when its native addon loads;
   falls back to util-linux `script` where FUSE blocks native addons). The
   agent loop, permission gate, and tool orchestration remain hand-written.
+  **Model providers:** the catalog and provider list come from
+  [models.dev](https://models.dev/api.json) (cached in memory); only
+  providers whose API key env var is set on the server are offered.
+  OpenAI-compatible providers (the vast majority in the catalog, plus
+  hard-coded well-known compatible endpoints for OpenAI/Groq/Google/
+  Mistral/xAI/etc.) go through one adapter in
+  `coding-agent/src/services/providers.js`; Anthropic uses the native
+  Messages API through the same adapter (tool calls, streaming, and
+  images translated both ways). Model picks are encoded
+  `provider/model`; bare legacy NVIDIA ids still resolve. Probing still
+  verifies every candidate before it is listed.
 - Project layout: `public/` = static frontend (the only part served
   to browsers), `src/` = backend (entry `src/server.js`; guardrails in
   `src/security/`, search/attachments in `src/services/`), `data/` =

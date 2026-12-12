@@ -48,6 +48,7 @@ import { evaluatePermission as evaluateCodingPermission } from "../coding-agent/
 import * as codingTools from "../coding-agent/src/agent/tools.js";
 import * as backgroundJobs from "../coding-agent/src/services/background-jobs.js";
 import * as mcpClient from "../coding-agent/src/services/mcp-client.js";
+import * as providersSvc from "../coding-agent/src/services/providers.js";
 import * as codingSkills from "../coding-agent/src/services/skills.js";
 import matter from "gray-matter";
 /* Coding Agent: lõi nằm ở thư mục riêng coding-agent/ nhưng chạy CHUNG trong tiến trình này
@@ -366,33 +367,65 @@ function getModelHealthCache() {
 /* Danh sách model được phép dùng: chỉ các model ĐÃ KIỂM CHỨNG chạy được.
    Không có mục "model tự nhập" — tên model ngoài danh sách này bị từ chối
    ở cả API chat lẫn API settings, kể cả khi gọi API trực tiếp. */
+async function candidateModelsForProvider(provider) {
+  if (provider.models) {
+    let models = provider.models;
+    if (provider.providerId === "nvidia") {
+      // Gộp thêm danh mục thẳng của NVIDIA để không mất các model đang chạy
+      // được mà models.dev chưa liệt kê.
+      try {
+        const legacyIds = (await fetchCatalogIds()).filter((id) => !CHAT_SKIP_RE.test(id));
+        const seen = new Set(models.map((m) => m.id));
+        models = [...models, ...legacyIds.filter((id) => !seen.has(id)).map((id) => ({ id, label: id, vision: false, toolCall: false }))];
+      } catch {}
+    }
+    return models;
+  }
+  return (await fetchCatalogIds()).filter((id) => !CHAT_SKIP_RE.test(id)).map((id) => ({ id, label: id, vision: false, toolCall: false }));
+}
 async function resolveAllowedModels() {
   const cached = getModelHealthCache();
   if (cached?.working?.length) return new Set(cached.working);
+  try {
+    const providers = await providersSvc.getConfiguredProviders();
+    const set = new Set();
+    for (const provider of providers) {
+      const models = await candidateModelsForProvider(provider).catch(() => []);
+      for (const m of models) set.add(providersSvc.encodeModelId(provider.providerId, m.id));
+    }
+    if (set.size) return set;
+  } catch {}
   try { return new Set((await fetchCatalogIds()).filter((id) => !CHAT_SKIP_RE.test(id))); }
-  catch { return new Set(); } // catalog không lấy được thì trả rỗng -> bỏ qua kiểm tra, để upstream quyết định
+  catch { return new Set(); }
+}
+/* Kiểm tra một lựa chọn: khớp danh sách đã chứng nhận, hoặc là id trần cũ của
+   NVIDIA tra được về nhà cung cấp nvidia, đều được chấp nhận. */
+async function modelAllowed(requested) {
+  const allowed = await resolveAllowedModels();
+  if (!allowed.size) return true;
+  const raw = String(requested || "");
+  if (allowed.has(raw)) return true;
+  const resolved = await providersSvc.resolveProvider(raw).catch(() => null);
+  return !!(resolved && (allowed.has(resolved.encodedId) || allowed.has(resolved.modelId)));
 }
 /* Kết quả probe: "working" (200 và có nội dung) | "broken" (404/410/401/403 hoặc 200 rỗng) |
    "unknown" (429/lỗi mạng/timeout sau khi thử lại) — unknown KHÔNG bị kết luận là chết. */
-async function probeOneModel(id, apiKey) {
+async function probeOneModel(provider, modelId) {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await fetch(`${NVIDIA_BASE}/chat/completions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({ model: id, messages: [{ role: "user", content: "ping" }], max_tokens: 128, temperature: 0, stream: false }),
-        signal: AbortSignal.timeout(20000),
+      const r = await providersSvc.callChatCompletion({
+        provider, model: modelId,
+        messages: [{ role: "user", content: "ping" }],
+        maxTokens: 128, temperature: 0, timeoutMs: 20000,
       });
-      if (!res.ok) {
-        try { await res.body?.cancel(); } catch {}
-        if (res.status === 429 && attempt === 0) { // giới hạn tần suất tạm thời: chờ rồi thử lại, không kết luận chết
-          await new Promise((r) => setTimeout(r, 5000));
+      if (!r.ok) {
+        if (r.status === 429 && attempt === 0) { // giới hạn tần suất tạm thời: chờ rồi thử lại, không kết luận chết
+          await new Promise((r2) => setTimeout(r2, 5000));
           continue;
         }
         return "broken";
       }
-      const j = await res.json().catch(() => null);
-      const m = j?.choices?.[0]?.message || {};
+      const m = r.json?.choices?.[0]?.message || {};
       const text = (m.content || "") + (m.reasoning_content || "") + (m.reasoning || "");
       return text.trim().length > 0 ? "working" : "broken";
     } catch {
@@ -405,23 +438,29 @@ async function probeOneModel(id, apiKey) {
 function probeModels() {
   if (probingPromise) return probingPromise;
   probingPromise = (async () => {
-    const apiKey = resolveApiKey();
-    if (!apiKey) throw new Error("no_api_key");
-    const candidates = (await fetchCatalogIds()).filter((id) => !CHAT_SKIP_RE.test(id));
+    const providers = await providersSvc.getConfiguredProviders();
+    if (!providers.length) throw new Error("no_api_key");
+    const candidates = [];
+    for (const provider of providers) {
+      const models = await candidateModelsForProvider(provider).catch(() => []);
+      for (const m of models)
+        candidates.push({ encodedId: providersSvc.encodeModelId(provider.providerId, m.id), provider, modelId: m.id });
+    }
     const previouslyWorking = new Set(getModelHealthCache()?.working || []);
     const workingSet = new Set();
     let idx = 0;
     async function worker() {
       while (idx < candidates.length) {
-        const id = candidates[idx++];
-        const result = await probeOneModel(id, apiKey);
+        const c = candidates[idx++];
+        const result = await probeOneModel(c.provider, c.modelId);
+        const wasWorking = previouslyWorking.has(c.encodedId) || previouslyWorking.has(c.modelId);
         // "unknown" (429/timeout): giữ lại nếu trước đó từng chạy được, tránh loại oan cả ngày vì một lần probe xấu
-        if (result === "working" || (result === "unknown" && previouslyWorking.has(id)))
-          workingSet.add(id);
+        if (result === "working" || (result === "unknown" && wasWorking))
+          workingSet.add(c.encodedId);
       }
     }
     await Promise.all(Array.from({ length: Math.min(2, candidates.length) }, worker)); // song song thấp để không tự gây bão 429
-    const record = { probedAt: nowIso(), total: candidates.length, working: candidates.filter((id) => workingSet.has(id)) };
+    const record = { probedAt: nowIso(), total: candidates.length, working: candidates.filter((c) => workingSet.has(c.encodedId)).map((c) => c.encodedId) };
     stmtSetSetting.run("model_health", JSON.stringify(record));
     modelHealthCache = record;
     return record;
@@ -435,7 +474,7 @@ async function handleModels(req, res) {
     if (!fresh) probeModels().catch(() => {}); // kiểm tra nền, không bắt người dùng chờ
     let ids;
     if (cached?.working?.length) ids = cached.working;
-    else ids = (await fetchCatalogIds()).filter((id) => !CHAT_SKIP_RE.test(id));
+    else ids = [...(await resolveAllowedModels())];
     return sendJson(res, 200, {
       object: "list",
       data: ids.map((id) => ({ id, object: "model" })),
@@ -483,24 +522,23 @@ async function handleChatStream(req, res) {
   } else {
     sessionId = ""; // khách vãng lai: chat bình thường nhưng không lưu đoạn chat
   }
-  const apiKey = resolveApiKey();
-  if (!apiKey) {
+  const saved = getSettings(authUser ? authUser.id : null);
+  const requestedModel = body.model || saved.model;
+  if (!(await modelAllowed(requestedModel))) {
+    return sendJson(res, 400, { code: "model_not_allowed", detail: "Model không nằm trong danh sách được hỗ trợ" });
+  }
+  const resolvedProvider = await providersSvc.resolveProvider(requestedModel).catch(() => null);
+  if (!resolvedProvider) {
     return sendJson(res, 503, {
       code: "no_api_key",
       detail:
-        "Máy chủ chưa cấu hình API key. Quản trị viên hãy tạo file .env cạnh server.js " +
-        "(theo mẫu .env.example) và điền NVIDIA_API_KEY=nvapi-..., rồi khởi động lại node server.js. " +
-        "Thư viện dotenv sẽ tự nạp key này khi server khởi động.",
+        "Máy chủ chưa cấu hình API key cho nhà cung cấp của model đã chọn. Quản trị viên hãy thêm khóa " +
+        "tương ứng vào file .env cạnh server.js (ví dụ NVIDIA_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY...) " +
+        "rồi khởi động lại node server.js.",
     });
   }
-
-  const saved = getSettings(authUser ? authUser.id : null);
-  const requestedModel = body.model || saved.model;
-  const allowedModels = await resolveAllowedModels();
-  if (allowedModels.size && !allowedModels.has(requestedModel)) {
-    return sendJson(res, 400, { code: "model_not_allowed", detail: "Model không nằm trong danh sách được hỗ trợ" });
-  }
-  const model = requestedModel;
+  const provider = resolvedProvider.provider;
+  const model = resolvedProvider.modelId;
   const resolvedStyle = resolveStyle(body.style, saved);
   const temperature = resolvedStyle.temp;
   // Suy luận sâu: CHỈ dành cho tài khoản đã đăng nhập — khách gửi lên cũng bị máy chủ bỏ qua.
@@ -592,26 +630,21 @@ async function handleChatStream(req, res) {
     while (rounds < 3) {
       let j = null;
       try {
-        const r = await fetch(`${NVIDIA_BASE}/chat/completions`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-          body: JSON.stringify({
-            model, messages, temperature,
-            max_tokens: deepThink ? 8192 : 4096, top_p: 0.95, stream: false,
-            tools: [WEB_SEARCH_TOOL, WEB_FETCH_TOOL], tool_choice: "auto",
-            ...(deepThink ? { reasoning_effort: "high" } : {}),
-          }),
-          signal: AbortSignal.timeout(120000),
+        const r = await providersSvc.callChatCompletion({
+          provider, model, messages, temperature,
+          maxTokens: deepThink ? 8192 : 4096,
+          tools: [WEB_SEARCH_TOOL, WEB_FETCH_TOOL], toolChoice: "auto",
+          extraBody: { top_p: 0.95, ...(deepThink ? { reasoning_effort: "high" } : {}) },
+          timeoutMs: 120000,
         });
         if (!r.ok) {
-          const text = await r.text().catch(() => "");
           if (r.status === 400 && rounds === 0) { toolsUnsupported = true; break; } // không hỗ trợ tools -> streaming thường
           res.writeHead(r.status, { "Content-Type": "application/json; charset=utf-8" });
-          return res.end(text);
+          return res.end(r.text || "");
         }
-        j = await r.json();
+        j = r.json;
       } catch (e) {
-        if (!res.writableEnded) sendJson(res, 502, { detail: `Không gọi được NVIDIA: ${e.message}` });
+        if (!res.writableEnded) sendJson(res, 502, { detail: `Không gọi được model: ${e.message}` });
         return;
       }
       const msg = j.choices?.[0]?.message;
@@ -644,25 +677,19 @@ async function handleChatStream(req, res) {
       // (không tools) dựa trên kết quả đã tìm được, rồi phát lại dạng SSE như bên dưới.
       try {
         const finalMessages = [...messages, { role: "system", content: "Hãy trả lời câu hỏi của người dùng ngay bây giờ dựa trên toàn bộ ngữ cảnh và kết quả tìm kiếm đã có. Không gọi thêm công cụ, không xuất bất kỳ cú pháp tool_call nào." }];
-        const r = await fetch(`${NVIDIA_BASE}/chat/completions`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-          body: JSON.stringify({
-            model, messages: finalMessages, temperature,
-            max_tokens: deepThink ? 8192 : 4096, top_p: 0.95, stream: false,
-            ...(deepThink ? { reasoning_effort: "high" } : {}),
-          }),
-          signal: AbortSignal.timeout(120000),
+        const r = await providersSvc.callChatCompletion({
+          provider, model, messages: finalMessages, temperature,
+          maxTokens: deepThink ? 8192 : 4096,
+          extraBody: { top_p: 0.95, ...(deepThink ? { reasoning_effort: "high" } : {}) },
+          timeoutMs: 120000,
         });
         if (!r.ok) {
-          const text = await r.text().catch(() => "");
           res.writeHead(r.status, { "Content-Type": "application/json; charset=utf-8" });
-          return res.end(text);
+          return res.end(r.text || "");
         }
-        const j = await r.json();
-        precomputedAnswer = stripToolMarkup(j.choices?.[0]?.message?.content || "");
+        precomputedAnswer = stripToolMarkup(r.json?.choices?.[0]?.message?.content || "");
       } catch (e) {
-        if (!res.writableEnded) sendJson(res, 502, { detail: `Không gọi được NVIDIA: ${e.message}` });
+        if (!res.writableEnded) sendJson(res, 502, { detail: `Không gọi được model: ${e.message}` });
         return;
       }
     }
@@ -689,52 +716,36 @@ async function handleChatStream(req, res) {
   const abort = new AbortController();
   res.on("close", () => abort.abort());
 
-  let upstream;
-  try {
-    upstream = await fetch(`${NVIDIA_BASE}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "text/event-stream",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({ model, messages, temperature, max_tokens: deepThink ? 8192 : 4096, top_p: 0.95, stream: true, ...(deepThink ? { reasoning_effort: "high" } : {}) }),
-      signal: abort.signal,
+  let full = "";
+  let headersSent = false;
+  const writeHeads = () => {
+    if (headersSent) return;
+    headersSent = true;
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
     });
-  } catch (e) {
-    if (!res.writableEnded) sendJson(res, 502, { detail: `Không gọi được NVIDIA: ${e.message}` });
-    return;
-  }
-  if (!upstream.ok) {
-    const text = await upstream.text();
-    res.writeHead(upstream.status, { "Content-Type": "application/json; charset=utf-8" });
-    return res.end(text);
-  }
-
-  res.writeHead(200, {
-    "Content-Type": "text/event-stream; charset=utf-8",
-    "Cache-Control": "no-cache",
-    Connection: "keep-alive",
-  });
-  const reader = upstream.body.getReader();
-  const decoder = new TextDecoder();
-  let buf = "", full = "";
+  };
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      res.write(value);
-      buf += decoder.decode(value, { stream: true });
-      const lines = buf.split("\n");
-      buf = lines.pop();
-      for (const line of lines) {
-        const t = line.trim();
-        if (!t.startsWith("data:") || t.slice(5).trim() === "[DONE]") continue;
-        try {
-          full += JSON.parse(t.slice(5)).choices?.[0]?.delta?.content || "";
-        } catch {}
-      }
+    const streamRes = await providersSvc.streamChatCompletion(provider, {
+      model, messages, temperature, maxTokens: deepThink ? 8192 : 4096,
+      extraBody: { top_p: 0.95, ...(deepThink ? { reasoning_effort: "high" } : {}) },
+      signal: abort.signal, timeoutMs: 300000,
+    }, (delta) => {
+      writeHeads();
+      const out = {};
+      if (delta.content) { out.content = delta.content; full += delta.content; }
+      if (delta.reasoning) out.reasoning_content = delta.reasoning;
+      if (out.content || out.reasoning_content)
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: out }] })}\n\n`);
+    });
+    if (!streamRes.ok && !headersSent) {
+      res.writeHead(streamRes.status, { "Content-Type": "application/json; charset=utf-8" });
+      return res.end(streamRes.text || "");
     }
+    writeHeads();
+    res.write("data: [DONE]\n\n");
   } catch {
     // Client ngắt kết nối giữa chừng — vẫn lưu phần trả lời đã nhận được.
   } finally {
@@ -851,15 +862,16 @@ async function handleCodingChat(req, res) {
   const task = String(body.message || body.task || "").trim();
   if (!task) return sendJson(res, 400, { detail: "Thiếu nội dung nhiệm vụ" });
 
-  const apiKey = resolveApiKey();
-  if (!apiKey) return sendJson(res, 503, { code: "no_api_key", detail: "Máy chủ chưa cấu hình API key" });
-
   const profile = ["build", "plan", "explore"].includes(body.profile) ? body.profile : "build";
   const mode = ["ask", "auto", "accept"].includes(body.permissionMode) ? body.permissionMode : "ask";
-  const allowedModels = await resolveAllowedModels();
-  const model = String(body.model || "minimaxai/minimax-m3.1-flash");
-  if (allowedModels.size && !allowedModels.has(model))
+  const requestedModel = String(body.model || "nvidia/minimaxai/minimax-m3.1-flash");
+  if (!(await modelAllowed(requestedModel)))
     return sendJson(res, 400, { code: "model_not_allowed", detail: "Model không nằm trong danh sách được hỗ trợ" });
+  const resolvedProvider = await providersSvc.resolveProvider(requestedModel).catch(() => null);
+  if (!resolvedProvider)
+    return sendJson(res, 503, { code: "no_api_key", detail: "Máy chủ chưa cấu hình API key cho nhà cung cấp của model đã chọn" });
+  const provider = resolvedProvider.provider;
+  const model = resolvedProvider.encodedId;
 
   const wsInput = String(body.workspace || "workspace/sample-app");
   const wsCandidates = path.isAbsolute(wsInput) ? [wsInput]
@@ -953,7 +965,7 @@ async function handleCodingChat(req, res) {
 
   try {
     const { finalText } = await runAgent({
-      apiKey, model, workspaceRoot, profile, permissionMode: mode,
+      provider, model: resolvedProvider.modelId, workspaceRoot, profile, permissionMode: mode,
       messages: [
         { role: "system", content: system },
         ...historyTexts,
@@ -1053,8 +1065,7 @@ const server = http.createServer(async (req, res) => {
         });
       }
       if (b.model !== undefined && b.model !== null) {
-        const allowedModels = await resolveAllowedModels();
-        if (allowedModels.size && !allowedModels.has(String(b.model)))
+        if (!(await modelAllowed(String(b.model))))
           return sendJson(res, 400, { code: "model_not_allowed", detail: "Model không nằm trong danh sách được hỗ trợ" });
       }
       saveSettings({
@@ -1256,21 +1267,17 @@ const server = http.createServer(async (req, res) => {
       const texts = events.slice(startIdx).filter((e) => e.kind === "text" && (e.role === "user" || e.role === "assistant"));
       if (texts.length < 2) return sendJson(res, 200, { summary: null, note: "Chưa có nhiều ngữ cảnh để tóm tắt" });
       const transcript = texts.map((e) => `${e.role === "user" ? "Người dùng" : "AI"}: ${e.content}`).join("\n\n").slice(-12000);
-      const allowed = await resolveAllowedModels();
-      const model = allowed.has(session.model) ? session.model : "minimaxai/minimax-m3.1-flash";
+      const resolvedCompact = (await providersSvc.resolveProvider(session.model).catch(() => null))
+        || (await providersSvc.resolveProvider("nvidia/minimaxai/minimax-m3.1-flash").catch(() => null));
+      if (!resolvedCompact) return sendJson(res, 502, { detail: "Không tóm tắt được lúc này" });
       try {
-        const compactBody = JSON.stringify({
-          model, temperature: 0.3, max_tokens: 1000, stream: false,
-          messages: [
-            { role: "system", content: "Summarize the conversation below into one short paragraph in Vietnamese, keeping: the goal, files read/edited, important decisions, outstanding errors, and the next step. Add no new information and no greetings." },
-            { role: "user", content: transcript },
-          ],
-        });
-        const compactCall = () => fetch(`${NVIDIA_BASE}/chat/completions`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${resolveApiKey()}` },
-          body: compactBody,
-          signal: AbortSignal.timeout(60000),
+        const compactMessages = [
+          { role: "system", content: "Summarize the conversation below into one short paragraph in Vietnamese, keeping: the goal, files read/edited, important decisions, outstanding errors, and the next step. Add no new information and no greetings." },
+          { role: "user", content: transcript },
+        ];
+        const compactCall = () => providersSvc.callChatCompletion({
+          provider: resolvedCompact.provider, model: resolvedCompact.modelId,
+          messages: compactMessages, temperature: 0.3, maxTokens: 1000, timeoutMs: 60000,
         });
         let up = await compactCall();
         if ((up.status === 429 || up.status === 503) && !req.socket?.destroyed) {
@@ -1278,8 +1285,7 @@ const server = http.createServer(async (req, res) => {
           up = await compactCall();
         }
         if (!up.ok) return sendJson(res, 502, { detail: "Không tóm tắt được lúc này" });
-        const j = await up.json().catch(() => null);
-        const summary = String(j?.choices?.[0]?.message?.content || "").trim();
+        const summary = String(up.json?.choices?.[0]?.message?.content || "").trim();
         if (!summary) return sendJson(res, 502, { detail: "Không tóm tắt được lúc này" });
         codingDb.appendEvent(sid, "context_summary", { payload: { summary } });
         return sendJson(res, 200, { summary });
@@ -1287,6 +1293,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 502, { detail: "Không tóm tắt được lúc này" });
       }
     }
+
     const codingQuestionMatch = route.match(/^\/api\/coding\/questions\/([^/]+)$/);
     if (codingQuestionMatch && req.method === "POST") {
       const authUser = getAuthUser(req);
@@ -1319,31 +1326,23 @@ const server = http.createServer(async (req, res) => {
             .map((e) => ({ role: e.role, content: String(e.content || "").slice(0, 3000) })),
         ];
       }
-      const allowed = await resolveAllowedModels();
-      const model = allowed.has(String(b.model || "")) ? String(b.model) : (allowed.has(sessionModel) ? sessionModel : "minimaxai/minimax-m3.1-flash");
+      const resolvedBtw = (await providersSvc.resolveProvider(String(b.model || "")).catch(() => null))
+        || (await providersSvc.resolveProvider(sessionModel).catch(() => null))
+        || (await providersSvc.resolveProvider("nvidia/minimaxai/minimax-m3.1-flash").catch(() => null));
+      if (!resolvedBtw) return sendJson(res, 502, { detail: "Chưa hỏi nhanh được lúc này. Vui lòng thử lại sau ít phút." });
       try {
-        const up = await fetch(`${NVIDIA_BASE}/chat/completions`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${resolveApiKey()}` },
-          body: JSON.stringify({
-            model, temperature: 0.3, max_tokens: 1500, stream: false,
-            messages: [
-              { role: "system", content: "This is a quick side question during ongoing work. Answer briefly based on the conversation context given; if the context is insufficient, say so and answer cautiously from general knowledge. Never mention that this is a side question." },
-              ...history,
-              { role: "user", content: question },
-            ],
-          }),
-          signal: AbortSignal.timeout(60000),
-        });
-        if (!up.ok) return sendJson(res, 502, { detail: "Chưa hỏi nhanh được lúc này. Vui lòng thử lại sau ít phút." });
-        const j = await up.json().catch(() => null);
-        const answer = String(j?.choices?.[0]?.message?.content || "").trim();
+        const answer = (await providersSvc.callSimpleChat(resolvedBtw.provider, resolvedBtw.modelId, [
+          { role: "system", content: "This is a quick side question during ongoing work. Answer briefly based on the conversation context given; if the context is insufficient, say so and answer cautiously from general knowledge. Never mention that this is a side question." },
+          ...history,
+          { role: "user", content: question },
+        ], { maxTokens: 1500, temperature: 0.3, timeoutMs: 60000 })).trim();
         if (!answer) return sendJson(res, 502, { detail: "Chưa hỏi nhanh được lúc này. Vui lòng thử lại sau ít phút." });
         return sendJson(res, 200, { answer });
       } catch {
         return sendJson(res, 502, { detail: "Chưa hỏi nhanh được lúc này. Vui lòng thử lại sau ít phút." });
       }
     }
+
     const codingForkMatch = route.match(/^\/api\/coding\/sessions\/([^/]+)\/fork$/);
     if (codingForkMatch && req.method === "POST") {
       const authUser = getAuthUser(req);
