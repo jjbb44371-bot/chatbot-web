@@ -800,7 +800,7 @@ newSessionBtn.addEventListener("click", async () => {
 /* ---------- Model picker (tìm kiếm / gần đây / yêu thích) ---------- */
 function updateModelPickerLabel() {
   if (!modelPickerLabel || !modelSelect) return;
-  modelPickerLabel.textContent = modelSelect.value || "Chưa có model khả dụng";
+  modelPickerLabel.textContent = modelSelect.value === "auto" ? "Tự động (Auto)" : (modelSelect.value || "Chưa có model khả dụng");
 }
 function persistModelLists() {
   try {
@@ -839,7 +839,7 @@ function renderModelPickerList(filter) {
       check.textContent = modelSelect.value === id ? "✓" : "";
       const name = document.createElement("span");
       name.className = "mp-name";
-      name.textContent = id;
+      name.textContent = id === "auto" ? "Tự động (Auto)" : id;
       const fav = document.createElement("button");
       fav.type = "button";
       fav.className = "mp-fav" + (favModels.includes(id) ? " on" : "");
@@ -905,13 +905,19 @@ async function loadModels() {
       modelSelect.appendChild(opt);
       return;
     }
+    const autoOpt = document.createElement("option");
+    autoOpt.value = "auto";
+    autoOpt.textContent = "Tự động (Auto)";
+    modelSelect.appendChild(autoOpt);
     ids.forEach((id) => {
+      if (id === "auto") return;
       const opt = document.createElement("option");
       opt.value = id;
       opt.textContent = id;
       modelSelect.appendChild(opt);
     });
-    modelSelect.value = savedModel && ids.includes(savedModel) ? savedModel : ids[0];
+    modelSelect.value = savedModel === "auto" ? "auto"
+      : (savedModel && ids.includes(savedModel) ? savedModel : "auto");
     saveSettings();
     updateModelPickerLabel();
   } catch (e) {

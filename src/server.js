@@ -401,12 +401,24 @@ async function resolveAllowedModels() {
 /* Kiểm tra một lựa chọn: khớp danh sách đã chứng nhận, hoặc là id trần cũ của
    NVIDIA tra được về nhà cung cấp nvidia, đều được chấp nhận. */
 async function modelAllowed(requested) {
+  const rawAuto = String(requested || "").trim();
+  if (rawAuto === "auto" || rawAuto === "") return true; // "auto"/rỗng: chọn tự động ở tầng phân giải bên dưới
   const allowed = await resolveAllowedModels();
   if (!allowed.size) return true;
   const raw = String(requested || "");
   if (allowed.has(raw)) return true;
   const resolved = await providersSvc.resolveProvider(raw).catch(() => null);
   return !!(resolved && (allowed.has(resolved.encodedId) || allowed.has(resolved.modelId)));
+}
+/* Phân giải model theo yêu cầu: id cụ thể hợp lệ thì như cũ; "auto"/rỗng thì
+   tự chọn trong danh sách đã kiểm chứng theo nhu cầu (ảnh/công cụ), có thể
+   trả null nếu không có ứng viên nào phân giải được. */
+async function resolveModelForRequest(requested, { needsVision = false, needsTools = false } = {}) {
+  const raw = String(requested || "").trim();
+  if (raw && raw !== "auto") return providersSvc.resolveProvider(requested).catch(() => null);
+  const allowed = await resolveAllowedModels();
+  const providers = await providersSvc.getConfiguredProviders();
+  return providersSvc.selectAutoModel({ providers, allowed, needsVision, needsTools });
 }
 /* Kết quả probe: "working" (200 và có nội dung) | "broken" (404/410/401/403 hoặc 200 rỗng) |
    "unknown" (429/lỗi mạng/timeout sau khi thử lại) — unknown KHÔNG bị kết luận là chết. */
@@ -527,18 +539,6 @@ async function handleChatStream(req, res) {
   if (!(await modelAllowed(requestedModel))) {
     return sendJson(res, 400, { code: "model_not_allowed", detail: "Model không nằm trong danh sách được hỗ trợ" });
   }
-  const resolvedProvider = await providersSvc.resolveProvider(requestedModel).catch(() => null);
-  if (!resolvedProvider) {
-    return sendJson(res, 503, {
-      code: "no_api_key",
-      detail:
-        "Máy chủ chưa cấu hình API key cho nhà cung cấp của model đã chọn. Quản trị viên hãy thêm khóa " +
-        "tương ứng vào file .env cạnh server.js (ví dụ NVIDIA_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY...) " +
-        "rồi khởi động lại node server.js.",
-    });
-  }
-  const provider = resolvedProvider.provider;
-  const model = resolvedProvider.modelId;
   const resolvedStyle = resolveStyle(body.style, saved);
   const temperature = resolvedStyle.temp;
   // Suy luận sâu: CHỈ dành cho tài khoản đã đăng nhập — khách gửi lên cũng bị máy chủ bỏ qua.
@@ -557,6 +557,24 @@ async function handleChatStream(req, res) {
       });
     }
   }
+  // Đính kèm chỉ phụ thuộc body + authUser nên xử lý TRƯỚC khi phân giải nhà
+  // cung cấp: nhu cầu thị giác/công cụ quyết định cách chọn model "auto".
+  const attachments = processAttachments(body.attachments, !!authUser);
+  const resolvedProvider = await resolveModelForRequest(requestedModel, {
+    needsVision: attachments.images.length > 0,
+    needsTools: webSearchEnabled,
+  });
+  if (!resolvedProvider) {
+    return sendJson(res, 503, {
+      code: "no_api_key",
+      detail:
+        "Máy chủ chưa cấu hình API key cho nhà cung cấp của model đã chọn. Quản trị viên hãy thêm khóa " +
+        "tương ứng vào file .env cạnh server.js (ví dụ NVIDIA_API_KEY, OPENAI_API_KEY, ANTHROPIC_API_KEY...) " +
+        "rồi khởi động lại node server.js.",
+    });
+  }
+  const provider = resolvedProvider.provider;
+  const model = resolvedProvider.modelId;
   const system = [
     buildBaseGuardrails(),
     String(resolvedStyle.prompt || "").trim(),
@@ -566,8 +584,6 @@ async function handleChatStream(req, res) {
     deepThink ? DEEP_THINK_INSTRUCTION : "",
     webSearchEnabled ? TOOL_INSTRUCTION : "",
   ].filter(Boolean).join("\n\n");
-
-  const attachments = processAttachments(body.attachments, !!authUser);
   const storedText = message + (attachments.saved.length
     ? `\n[Đính kèm: ${attachments.saved.map((s) => s.filename).join(", ")}]` : "");
   let history, userMsg = null;
@@ -864,14 +880,29 @@ async function handleCodingChat(req, res) {
 
   const profile = ["build", "plan", "explore"].includes(body.profile) ? body.profile : "build";
   const mode = ["ask", "auto", "accept"].includes(body.permissionMode) ? body.permissionMode : "ask";
-  const requestedModel = String(body.model || "nvidia/minimaxai/minimax-m3.1-flash");
+  const requestedModel = String(body.model || "auto");
   if (!(await modelAllowed(requestedModel)))
     return sendJson(res, 400, { code: "model_not_allowed", detail: "Model không nằm trong danh sách được hỗ trợ" });
-  const resolvedProvider = await providersSvc.resolveProvider(requestedModel).catch(() => null);
+  const resolvedProvider = await resolveModelForRequest(requestedModel, { needsVision: false, needsTools: true });
   if (!resolvedProvider)
     return sendJson(res, 503, { code: "no_api_key", detail: "Máy chủ chưa cấu hình API key cho nhà cung cấp của model đã chọn" });
   const provider = resolvedProvider.provider;
   const model = resolvedProvider.encodedId;
+  // Dự phòng thị giác: model đã chọn không có meta vision (kể cả không có
+  // meta) thì chọn thêm ứng viên vision từ cùng allowed/providers để vòng
+  // lặp chuyển sang khi đọc ảnh.
+  let visionFallback = null;
+  {
+    const meta = Array.isArray(provider.models) ? provider.models.find((m) => m?.id === resolvedProvider.modelId) : undefined;
+    if (!meta?.vision) {
+      const allowed = await resolveAllowedModels();
+      const providers = await providersSvc.getConfiguredProviders();
+      const fb = providersSvc.selectAutoModel({ providers, allowed, needsVision: true, needsTools: true });
+      const fbMeta = fb && Array.isArray(fb.provider.models) ? fb.provider.models.find((m) => m?.id === fb.modelId) : undefined;
+      if (fb && fbMeta?.vision && !(fb.provider?.providerId === provider.providerId && fb.modelId === resolvedProvider.modelId))
+        visionFallback = { provider: fb.provider, modelId: fb.modelId };
+    }
+  }
 
   const wsInput = String(body.workspace || "workspace/sample-app");
   const wsCandidates = path.isAbsolute(wsInput) ? [wsInput]
@@ -971,7 +1002,7 @@ async function handleCodingChat(req, res) {
         ...historyTexts,
         { role: "user", content: task },
       ],
-      emit, signal: abort.signal, userId: authUser.id, goal: activeGoal,
+      emit, signal: abort.signal, userId: authUser.id, goal: activeGoal, visionFallback,
     });
     for (const chunk of (finalText.match(/[\s\S]{1,40}/g) || []))
       emit({ type: "text.delta", text: chunk });

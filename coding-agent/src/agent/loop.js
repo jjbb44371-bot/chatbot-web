@@ -563,7 +563,11 @@ function narrationForToolCalls(toolCalls) {
   return phrases.length ? `Tôi sẽ ${phrases.join(", ")}.` : "";
 }
 
-async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permissionMode, systemPrompt, messages, emit, signal, userId = 0, depth = 0, goal = null }) {
+async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permissionMode, systemPrompt, messages, emit, signal, userId = 0, depth = 0, goal = null, visionFallback = null }) {
+  // Cặp provider/model có thể thay đổi trong lượt (vd chuyển sang model thị
+  // giác dự phòng khi đọc ảnh); mọi lượt gọi model đều dùng cặp hiện tại.
+  let currentProvider = provider;
+  let currentModel = model;
   const tools = [...toolsForProfile(profile, depth)];
   try { tools.push(...await mcpClient.getToolDefinitions()); } catch {}
   let finalText = null;
@@ -577,7 +581,7 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
   let doomCount = 0;
 
   const callModel = (withTools, msgs) => callChatNonStream({
-    provider, apiKey, model, messages: msgs,
+    provider: currentProvider, apiKey, model: currentModel, messages: msgs,
     tools: withTools ? tools : undefined,
     toolChoice: "auto",
     maxTokens: 8192, temperature: 0.3, signal,
@@ -605,7 +609,7 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
       finalText = stripToolMarkup(msg?.content || "");
       if (goal && goalAttempt < MAX_GOAL_ATTEMPTS) {
         goalAttempt++;
-        const review = await reviewGoal({ provider, apiKey, model, goal, finalText, signal });
+        const review = await reviewGoal({ provider: currentProvider, apiKey, model: currentModel, goal, finalText, signal });
         goalAchieved = review.achieved;
         emit({ type: "goal.review", goal, verdict: review.achieved ? "achieved" : "not_yet", reason: review.reason, attempt: goalAttempt });
         if (review.achieved) {
@@ -724,7 +728,7 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
                   if (ok.length === sink.length) undoFiles = sink;
                 }
               }
-              else if (toolName === "browser_open") resultText = await browserSvc.browserOpen(String(args.url || ""));
+              else if (toolName === "browser_open") resultText = await browserSvc.browserOpen(String(args.url || ""), args.engine);
               else if (toolName === "browser_snapshot") resultText = await browserSvc.browserSnapshot(String(args.pageId || ""));
               else if (toolName === "browser_act") resultText = await browserSvc.browserAct(args);
               else if (toolName === "browser_screenshot") resultText = await browserSvc.browserScreenshot(args, workspaceRoot);
@@ -778,12 +782,12 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
                     } catch {}
                   };
                   const sub = await runAgent({
-                    provider, apiKey, model, workspaceRoot, profile: subProfile, permissionMode,
+                    provider: currentProvider, apiKey, model: currentModel, workspaceRoot, profile: subProfile, permissionMode,
                     messages: [
                       { role: "system", content: [buildCodingGuardrails(), buildWorkspaceContext(workspaceRoot), subInstructions[subProfile], "Bạn là subagent được mở để làm đúng nhiệm vụ con dưới đây. Kết quả cuối chỉ gồm phần tóm tắt dành cho lượt chính — viết gọn, nêu file/đã kiểm tra gì, không lời chào."].filter(Boolean).join("\n\n") },
                       { role: "user", content: String(args?.task || "") },
                     ],
-                    emit: subEmit, signal, userId, depth: depth + 1, goal: null,
+                    emit: subEmit, signal, userId, depth: depth + 1, goal: null, visionFallback,
                   });
                   resultText = `Kết quả từ subagent (${subProfile}):\n${sub.finalText}`;
                 }
@@ -822,11 +826,15 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
       let imagePart = null;
       if (typeof resultText === "string" && resultText.startsWith("__CODING_IMAGE__:")) {
         const m = resultText.match(/^__CODING_IMAGE__:([^:]+):([\s\S]+)$/);
-        if (m && modelCanSeeImages(model)) {
+        if (m && !modelCanSeeImages(currentModel) && visionFallback?.provider && visionFallback?.modelId) {
+          currentProvider = visionFallback.provider;
+          currentModel = visionFallback.modelId;
+        }
+        if (m && modelCanSeeImages(currentModel)) {
           imagePart = { mime: m[1], b64: m[2], path: String(args.path || "") };
           resultText = `Đã đọc ảnh ${args.path} — ảnh đính kèm ngay sau kết quả này để bạn quan sát.`;
         } else {
-          resultText = `File ảnh ${args.path} tồn tại nhưng model hiện tại (${model}) không đọc được ảnh trực tiếp. Hãy nói rõ giới hạn này với người dùng thay vì đoán nội dung ảnh.`;
+          resultText = `File ảnh ${args.path} tồn tại nhưng model hiện tại (${currentModel}) không đọc được ảnh trực tiếp. Hãy nói rõ giới hạn này với người dùng thay vì đoán nội dung ảnh.`;
         }
       }
       messages.push({ role: "tool", tool_call_id: tc.id, content: resultText.slice(0, 12000) });
@@ -853,7 +861,7 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
       content: "Hãy trả lời câu hỏi của người dùng ngay bây giờ dựa trên toàn bộ ngữ cảnh và kết quả công cụ đã có. Không gọi thêm công cụ, không xuất bất kỳ cú pháp tool_call nào.",
     }];
     const res = await callChatNonStream({
-      provider, apiKey, model, messages: trimHistoryForModel(finalMessages),
+      provider: currentProvider, apiKey, model: currentModel, messages: trimHistoryForModel(finalMessages),
       maxTokens: 8192, temperature: 0.3, signal,
     });
     if (!res.ok) {

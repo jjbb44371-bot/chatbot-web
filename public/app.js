@@ -822,18 +822,28 @@ function renderSuggestions(show = true) {
 
 /* ---------- Danh sách model: chỉ hiển thị model ĐÃ ĐƯỢC MÁY CHỦ KIỂM CHỨNG chạy được ---------- */
 function applyModelList(ids) {
-  const list = [...new Set((ids || []).filter(Boolean))];
+  const list = [...new Set((ids || []).filter(Boolean))].filter((id) => id !== "auto");
   if (!list.length) return;
-  const prev = currentModel();
+  const prev = els.modelSelect.value || "";
+  const saved = LS.get("model", "");
   els.modelSelect.innerHTML = "";
+  const autoOpt = document.createElement("option");
+  autoOpt.value = "auto";
+  autoOpt.textContent = "Tự động (Auto)";
+  els.modelSelect.appendChild(autoOpt);
   for (const id of list) {
     const o = document.createElement("option");
     o.value = id;
     o.textContent = id;
     els.modelSelect.appendChild(o);
   }
-  els.modelSelect.value = list.includes(prev) ? prev
-    : (list.includes("minimaxai/minimax-m3.1-flash") ? "minimaxai/minimax-m3.1-flash" : list[0]);
+  let next;
+  if (prev === "auto" || saved === "auto") next = "auto";
+  else if (list.includes(prev)) next = prev;
+  else if (saved && list.includes(saved)) next = saved;
+  else if (!prev && !saved) next = "auto"; // chưa lưu model cụ thể nào: mặc định tự động
+  else next = list.includes("minimaxai/minimax-m3.1-flash") ? "minimaxai/minimax-m3.1-flash" : (list[0] || "auto");
+  els.modelSelect.value = next;
   syncModelPicker();
 }
 async function loadModelListFromServer() {
