@@ -328,3 +328,51 @@ Aim for a clean, familiar ChatGPT-like feel. No filler text.
   `coding-agent/workspace/sample-app/` (with a deliberately failing test)
   is for exercising the agent; do not modify its files outside the scope of
   a test task.
+
+## 12. HEMRSS Layer (Hermes-Style AI Coding Agent Runtime)
+
+**HEMRSS** is the owner's name for the new top orchestration layer,
+modeled on **Hermes Agent** (Nous Research's AI coding agent). It is a
+long-running agent runtime that sits *above* the existing coding loop:
+entry points (today the web UI over SSE; later possibly CLI/gateway/ACP
+surfaces) talk only to HEMRSS, and HEMRSS owns session routing, per-surface
+toolset selection, prompt assembly tiers, provider resolution, memory
+snapshots, skill injection, subagent delegation, cron ticking, and
+approval callbacks — while the loop, tools, and permissions underneath stay
+as described in Section 11.
+
+How Hermes' architecture maps onto what this project already has:
+
+| Hermes subsystem | Our equivalent today | Gap |
+|---|---|---|
+| `AIAgent` conversation loop (one loop for every entry point) | `coding-agent/src/agent/loop.js` ReAct loop | No shared entry-point abstraction yet (web only) |
+| Prompt builder tiers (stable → context → volatile), cache-stable system prompt | Server-side guardrails + workspace context assembled per turn | No frozen snapshot tiers; mid-conversation mutations must ride user/tool messages, never rewrite the base system prompt |
+| Provider resolution (`runtime_provider`, models.dev registry) | `providers.js` + `selectAutoModel` (models.dev, auto routing) | OAuth flows deferred (Section 9 note) |
+| Tool registry + toolsets per platform | `toolsForProfile` per profile + permission modes | No self-registering registry; add one only if tool count keeps growing |
+| Terminal backends (local/Docker/SSH/Modal/Daytona/Vercel) | Local PTY shell (`script` / node-pty) in the workspace jail | Only the local backend exists — by design on this phone |
+| Browser backends (5) | Multi-engine browser (Chrome/Lightpanda/Obscura/h5i) | — |
+| Session storage (SQLite + FTS5) | `coding.db` event timeline | No FTS5 search yet |
+| Persistent memory (`MEMORY.md`/`USER.md`, memory providers) | — | **Missing**: curated long-term memory is the main thing to build next in this layer |
+| Skills (Agent Skills standard, progressive disclosure) | `skills.js` + MCP skills extension | — |
+| Cron (agent tasks, own session, skill attachment, delivery) | `/schedule` in-process scheduler | Delivery is in-session only (no external platforms) |
+| `delegate_task` subagents (isolated context, restricted toolsets, depth 1) | `subagent` tool (depth 1, profile rank gate, optional model pick) | Sequential only; Hermes runs up to 10 in parallel |
+| Messaging gateway (21+ platforms, pairing/allowlist) | — | **Missing**: web UI is the only surface today |
+| Checkpoints / rollback | Undo snapshots per session (`/undo` `/redo`) | Per-turn snapshots, not whole-tree checkpoints |
+| `execute_code` sandbox | `execute` tool (child-process bridge) | — |
+
+Design principles inherited from Hermes that bind this layer: the system
+prompt stays byte-stable for the life of a conversation (only compression
+and explicit user actions may change context); every tool call is
+observable to the user as it happens; work is interruptible (stop button,
+approval timeouts); the core stays platform-agnostic — surface differences
+live at the entry points, not in the loop; optional subsystems attach
+through registries, never hard dependencies; each session/profile is
+isolated in its own storage slice.
+
+Roadmap for this layer, in order: (1) memory files (`MEMORY.md`/`USER.md`
+snapshots injected per session, written by the agent itself under the same
+workspace/permission rules); (2) FTS5 search over past coding sessions;
+(3) parallel subagent execution; (4) additional entry points (CLI/API)
+reusing the same runtime. Nothing in this layer may weaken Section 11's
+hard limits: secrets stay server-side, writes stay jailed, approvals stay
+mandatory where they are today.
