@@ -1,4 +1,5 @@
-// Spawn tiến trình `node src/server.js` thật cho từng test file, trên cổng
+// Spawn tiến trình `node dist/main.js` (máy chủ Nest.js đã biên dịch) thật
+// cho từng test file, trên cổng
 // trống ngẫu nhiên (không bao giờ dùng 8080), với env riêng:
 //   PORT=<cổng trống>, HOST=127.0.0.1, NVIDIA_API_KEY=test-mock-key,
 //   PROVIDER_BASE_URL_NVIDIA=<mock>/v1, mọi *_API_KEY khác bị xoá trắng
@@ -8,7 +9,8 @@
 // cố định data/chatbot.db + coding-agent/data/coding.db, bộ nhớ ở
 // coding-agent/data/memory/<userId>/) — test dùng DB mặc định nhưng phải
 // dọn tài khoản/phiên của mình qua helpers/cleanup.mjs sau khi stop().
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,6 +31,29 @@ export function getFreePort() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/* Máy chủ Nest.js phải được biên dịch trước khi chạy: nếu dist/main.js
+   thiếu hoặc cũ hơn mã TypeScript mới nhất thì dựng lại tại chỗ. */
+let builtChecked = false;
+function ensureBuilt() {
+  if (builtChecked) return;
+  builtChecked = true;
+  const mainJs = path.join(PROJECT_ROOT, "dist", "main.js");
+  let newestTs = 0;
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith(".ts")) newestTs = Math.max(newestTs, fs.statSync(p).mtimeMs);
+    }
+  };
+  walk(path.join(PROJECT_ROOT, "src"));
+  if (fs.existsSync(mainJs) && fs.statSync(mainJs).mtimeMs >= newestTs) return;
+  const tscBin = path.join(PROJECT_ROOT, "node_modules", "typescript", "bin", "tsc");
+  const r = spawnSync(process.execPath, [tscBin, "-p", "tsconfig.json"], { cwd: PROJECT_ROOT, stdio: "inherit" });
+  if (r.status !== 0) throw new Error("Biên dịch TypeScript cho máy chủ Nest.js thất bại");
+  spawnSync(process.execPath, [path.join(PROJECT_ROOT, "scripts", "prepare-dist.mjs")], { cwd: PROJECT_ROOT, stdio: "inherit" });
+}
+
 function waitForExit(child, timeoutMs) {
   if (child.exitCode !== null || child.signalCode) return Promise.resolve(true);
   return new Promise((resolve) => {
@@ -37,7 +62,8 @@ function waitForExit(child, timeoutMs) {
   });
 }
 
-export async function bootServer({ mockUrl = null, extraEnv = {}, startupTimeoutMs = 30000 } = {}) {
+export async function bootServer({ mockUrl = null, extraEnv = {}, startupTimeoutMs = 90000 } = {}) {
+  ensureBuilt();
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
 
@@ -55,7 +81,7 @@ export async function bootServer({ mockUrl = null, extraEnv = {}, startupTimeout
     env.PROVIDER_BASE_URL_NVIDIA = trimmed.endsWith("/v1") ? trimmed : `${trimmed}/v1`;
   }
 
-  const child = spawn(process.execPath, ["src/server.js"], {
+  const child = spawn(process.execPath, ["dist/main.js"], {
     cwd: PROJECT_ROOT,
     env,
     stdio: ["ignore", "pipe", "pipe"],

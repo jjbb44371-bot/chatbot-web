@@ -22,3 +22,6 @@ __pycache__/
 
 # Worktree thử nghiệm của coding-agent (tạo động khi chạy)
 coding-agent/workspace/.worktrees/
+
+# Nest.js build output
+dist/

@@ -15,9 +15,18 @@
   page `/code.html`, API `/api/coding/*`, shared account login. There is
   no second server or port to run for it; do not add one.
 - Stack: **Node.js ≥ 22** with ES modules (`"type": "module"` in
-  `package.json`; server-side code uses `import`/`export`, relative
-  imports carry explicit `.js` extensions) (backend `src/server.js`, static frontend in
-  `public/`), SQLite
+  `package.json`; the legacy core code uses `import`/`export` with explicit
+  `.js` extensions). The HTTP server layer is **Nest.js 11 +
+  TypeScript** (`src/main.ts` bootstrap, `src/app.module.ts`, modules under
+  `src/modules/`; compiled to `dist/` — gitignored — by `npm run build`;
+  `scripts/prepare-dist.mjs` writes `dist/package.json` with
+  `{"type":"commonjs"}` because the root package is ESM while Nest emits
+  CommonJS). Route handlers extracted from the old monolith live in
+  `src/handlers/*.js` and are delegated to by Nest controllers/services
+  through `src/common/legacy-core.service.ts` (dynamic native `import()`;
+  the TypeScript CommonJS output would otherwise turn it into `require()`
+  of a `file://` URL, which fails for ESM). Static frontend in `public/`,
+  SQLite
   via the built-in `node:sqlite`, and the **dotenv** library for `.env`
   configuration. External npm dependencies are intentionally minimal.
   Library-backed pieces (chosen per tool, mirroring what OpenCode's
@@ -47,7 +56,8 @@
   `provider/model`; bare legacy NVIDIA ids still resolve. Probing still
   verifies every candidate before it is listed.
 - Project layout: `public/` = static frontend (the only part served
-  to browsers), `src/` = backend (entry `src/server.js`; guardrails in
+  to browsers), `src/` = backend (Nest entry `src/main.ts`; modules in
+  `src/modules/`, extracted route handlers in `src/handlers/`, guardrails in
   `src/security/`, search/attachments in `src/services/`), `data/` =
   runtime SQLite + uploads (gitignored, never served). Put new backend
   code in the appropriate `src/` module instead of growing the entry
@@ -63,9 +73,12 @@
 
 - **Default: the server runs in development mode.** Whenever the server
   should be running and the user has not said otherwise, use
-  `npm run dev` (`node --watch server.js` — auto-restarts on code
-  changes, convenient for development). "Default" means: if the user
-  says nothing about how to run it, run `npm run dev`.
+  `npm run dev` (`node scripts/dev.mjs` — compiles TypeScript once, then
+  `tsc --watch` rebuilds on `.ts` changes and `node --watch dist/main.js`
+  restarts the server on changes). "Default" means: if the user
+  says nothing about how to run it, run `npm run dev`. `npm run start`
+  runs the compiled server (`node dist/main.js`) — build first with
+  `npm run build` after TypeScript changes.
 - **Only when the user explicitly says "start"** (that keyword) should
   the server be run with `npm run start` instead. Never use
   `npm run start` as the default during development; it is reserved
@@ -284,8 +297,8 @@ Aim for a clean, familiar ChatGPT-like feel. No filler text.
 - **Scope:** the coding agent lives in its own folder `chatbot-web/coding-agent/`
   (its own source and its own database under `data/`), but runs inside the
   chatbot server process on port 8080 (the `/code.html` page is served from
-  `public/`; `src/server.js` loads the coding-agent core and mounts the
-  `/api/coding/*` routes). It is entered from the **Code** item in the
+  `public/`; the Nest server in `src/main.ts` loads the coding-agent core
+  and mounts the `/api/coding/*` routes via `CodingModule`). It is entered from the **Code** item in the
   chatbot settings and shares the **same account** as the chatbot (same
   origin, so the login session in localStorage is shared; the single server
   process authenticates via the chatbot `auth_tokens`/`users` tables). The
@@ -396,3 +409,37 @@ workspace/permission rules); (2) FTS5 search over past coding sessions;
 reusing the same runtime. Nothing in this layer may weaken Section 11's
 hard limits: secrets stay server-side, writes stay jailed, approvals stay
 mandatory where they are today.
+
+## 13. Nest.js Server Layer
+
+The former hand-written `node:http` monolith (`src/server.js`, deleted) is
+now a **Nest.js 11 + TypeScript** application on the Express adapter:
+
+- `src/main.ts` — bootstrap: dotenv first (before any legacy core module
+  loads), `bodyParser: false` (handlers read the raw request stream
+  themselves via `readBody`/`readJson` with their own size caps of up to
+  30 MB for attachments; Express's default parser would consume the stream
+  and stop at 100 KB), CORS/OPTIONS identical to the old router, global
+  `LegacyExceptionFilter` (keeps the `{detail, code?}` error shape), and
+  startup jobs via `BootstrapService` (schedule timer + skill-source
+  refresh, moved from the old file's tail).
+- Modules: `AuthModule` (`/api/auth/*`), `ChatModule` (health, settings,
+  models, chat sessions, `/api/chat/stream` SSE), `CodingModule`
+  (`/api/coding/*` incl. the unguarded preview proxy
+  `/api/coding/preview/:port{/*rest}` — Express 5/path-to-regexp v8
+  syntax), and `StaticModule` (catch-all `/*splat` + root, serving `public/`
+  through the extracted `serveStatic` and 404 JSON for everything else).
+- Controllers are thin `@Req/@Res` passthrough delegations to services;
+  services call the extracted handlers in `src/handlers/*.js` (verbatim
+  from the old monolith) through `LegacyCoreService`, which restores
+  `req.url = req.originalUrl` before delegating (Express strips the mount
+  prefix from `req.url`; handlers and the preview proxy parse the full
+  URL). `AuthGuard` validates the bearer token via the legacy auth module
+  and runs before protected handlers (which still re-check, as before).
+  SSE endpoints keep writing to the raw response exactly as before.
+- Toolchain on this phone: `typescript` is invoked as
+  `node node_modules/typescript/bin/tsc` (the `.bin` symlinks cannot be
+  created on FUSE storage); `npm run check` includes `tsc --noEmit`.
+  Integration tests spawn `node dist/main.js` and rebuild automatically
+  when TypeScript sources are newer than `dist/main.js`
+  (`tests/integration/helpers/boot-server.mjs`).

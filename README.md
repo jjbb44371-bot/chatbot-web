@@ -9,7 +9,7 @@ người dùng cuối không nhập key ở bất cứ đâu — key chỉ nằm
 Bạn gõ "xin chào" + bấm Gửi
         │
         ▼  ① POST /api/chat/stream        (trình duyệt → máy chủ Node)
-server.js ──② lấy lịch sử trong SQLite, đọc NVIDIA_API_KEY từ .env (dotenv)
+máy chủ Nest.js ──② lấy lịch sử trong SQLite, đọc NVIDIA_API_KEY từ .env (dotenv)
         │
         ▼  ③ POST integrate.api.nvidia.com/v1/chat/completions (máy chủ → NVIDIA)
    Model Gemma / GLM / Nemotron... sinh câu trả lời (streaming)
@@ -123,7 +123,7 @@ không được phục vụ tĩnh qua HTTP.
 
 ## Cơ sở dữ liệu (SQLite)
 
-File `chatbot.db` tự được tạo cạnh `server.js` khi khởi động (qua
+File `chatbot.db` tự được tạo trong thư mục `data/` khi khởi động (qua
 `node:sqlite` tích hợp sẵn của Node):
 
 - `sessions(id, title, created_at, updated_at)`
@@ -156,8 +156,10 @@ chatbot-web/
 │   ├── index.html         # Giao diện (không có ô nhập API key / model tùy ý)
 │   ├── app.js             # Frontend: chỉ gọi /api/* qua máy chủ, quản lý session + tài khoản
 │   └── style.css          # CSS (sáng/tối, responsive điện thoại)
-├── src/                   # Backend Node.js (ES modules, thư viện chuẩn + dotenv)
-│   ├── server.js          # Entry point: HTTP server, router, phục vụ public/, khởi tạo DB
+├── src/                   # Backend: Nest.js + TypeScript trên lõi JavaScript cũ
+│   ├── main.ts            # Entry point Nest.js: bootstrap, CORS, bộ lọc lỗi, cổng 8080
+│   ├── modules/           # auth / chat / coding / static / bootstrap (controllers + services)
+│   ├── handlers/          # Logic tuyến đường tách từ server.js cũ (giữ nguyên cho lõi JS)
 │   ├── security/
 │   │   └── guardrails.js  # Quy tắc gốc, phong cách, prompt phân cấp — chỉ phía máy chủ
 │   └── services/
@@ -179,7 +181,7 @@ chatbot-web/
 
 - Đặt `NVIDIA_API_KEY` trong `.env` của máy chủ (dotenv nạp lúc khởi động)
   — key không bao giờ xuống tới trình duyệt.
-- Thu hẹp CORS trong `src/server.js` từ `*` xuống đúng domain của bạn, và cân
+- Thu hẹp CORS trong `src/main.ts` từ `*` xuống đúng domain của bạn, và cân
   nhắc thêm đăng nhập trước khi cho nhiều người dùng chung một máy chủ.
 - Đổi `HOST=0.0.0.0` nếu cần nghe mọi giao diện mạng; chạy sau reverse
   proxy HTTPS (Nginx/Caddy) để bật TLS.
