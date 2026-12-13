@@ -19,7 +19,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXECUTE_RUNNER_PATH = path.join(__dirname, "..", "..", "services", "execute-runner.js");
 
 async function executeBridgeCall(name, args, ctx) {
-  const { emit, signal, profile, permissionMode, workspaceRoot, undoSink } = ctx;
+  const { emit, signal, profile, permissionMode, workspaceRoot, undoSink, teamCall } = ctx;
+  if (name.startsWith("team_")) {
+    if (typeof teamCall !== "function") return "Chưa có agent team nào đang hoạt động trong phiên này.";
+    try { return String(await teamCall(name, args)); }
+    catch (e) { return `Lỗi: ${e.message}`; }
+  }
   let preview = null;
   let diff = null;
   try {
@@ -63,7 +68,7 @@ async function executeBridgeCall(name, args, ctx) {
   }
 }
 
-function runExecuteCode({ code, timeout, emit, signal, profile, permissionMode, workspaceRoot, undoSink }) {
+function runExecuteCode({ code, timeout, emit, signal, profile, permissionMode, workspaceRoot, undoSink, teamCall }) {
   const timeoutMs = Math.min(300000, Math.max(1000, Math.floor(Number(timeout) || 120000)));
   return new Promise((resolve) => {
     const child = spawnChild(process.execPath, ["--max-old-space-size=128", "--disable-proto=delete", EXECUTE_RUNNER_PATH], {
@@ -87,7 +92,7 @@ function runExecuteCode({ code, timeout, emit, signal, profile, permissionMode, 
       let msg;
       try { msg = JSON.parse(line); } catch { return; }
       if (msg.type === "call") {
-        const text = await executeBridgeCall(String(msg.name || ""), msg.args || {}, { emit, signal, profile, permissionMode, workspaceRoot, undoSink }).catch((e) => `Lỗi: ${e.message}`);
+        const text = await executeBridgeCall(String(msg.name || ""), msg.args || {}, { emit, signal, profile, permissionMode, workspaceRoot, undoSink, teamCall }).catch((e) => `Lỗi: ${e.message}`);
         try { child.stdin.write(JSON.stringify({ type: "result", id: msg.id, text }) + "\n"); } catch {}
       } else if (msg.type === "done") {
         const logs = Array.isArray(msg.logs) && msg.logs.length ? `\nconsole.log:\n${msg.logs.join("\n")}` : "";

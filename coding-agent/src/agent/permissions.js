@@ -88,7 +88,7 @@ export function evaluatePermission(toolName, args, ctx) {
       // Lời gọi theo lô (tasks[]): cổng ngoài cho qua, vòng lặp kiểm tra rank
       // và nhiệm vụ riêng cho từng phần tử khi chạy thật.
       if (Array.isArray(args?.tasks) && args.tasks.length)
-        return { effect: "allow", resource: `batch:${Math.min(args.tasks.length, 3)}` };
+        return { effect: "allow", resource: `batch:${args.tasks.length}` };
       const wanted = String(args?.profile || "explore");
       if (!(wanted in PROFILE_RANK))
         return { effect: "deny", reason: "Chế độ subagent không hợp lệ", resource: wanted };

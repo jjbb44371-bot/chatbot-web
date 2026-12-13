@@ -5,4 +5,4 @@ export { createSession, getSessionOwned, listSessions, setSessionSystemPrompt, u
 export { listEvents, appendEvent } from "./db-events.js";
 export { searchSessions } from "./db-search.js";
 export { createSchedule, listSchedules, resolveScheduleId, setScheduleStatus, deleteSchedule, dueSchedules } from "./db-schedules.js";
-export { createTeamTask, listTeamTasks, claimTeamTask, updateTeamTask, postTeamMessage, readTeamInbox, peekTeamInbox, teamSnapshot, formatTeamBoard, deleteTeamData } from "./db-team.js";
+export { createTeamTask, listTeamTasks, claimTeamTask, updateTeamTask, releaseTeamTasks, postTeamMessage, readTeamInbox, peekTeamInbox, teamSnapshot, formatTeamBoard, deleteTeamData } from "./db-team.js";

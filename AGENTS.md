@@ -373,11 +373,21 @@ Aim for a clean, familiar ChatGPT-like feel. No filler text.
   by name, `team_task_update` reports completion), each teammate receives
   the board snapshot at spawn and auto-notifies the lead on idle; board and
   mailbox persist in `coding.db` (`team_tasks`/`team_messages`, visible via
-  `GET /api/coding/sessions/:id/team` and `/team status`). Known deviation
-  from Claude Code: teammates here are synchronous child runs inside the
-  lead's turn (no independent long-lived sessions, idle-wake loops, plan
-  approval or shutdown handshake, and no direct user-to-teammate chat yet),
-  and there is one team per session with no nested teams. The lead
+  `GET /api/coding/sessions/:id/team` and `/team status`). As in Claude
+  Code, the lead decides team size and the number of waves from the task
+  itself: there is no fixed cap on teammates, batch size, or waves. A
+  `subagent` batch may carry any number of tasks (default 20 run at once,
+  the rest queue; `CHATBOT_MAX_CONCURRENT_SUBAGENTS` overrides); after a
+  wave the lead checks the board and spawns the next wave until every task
+  is done, while the harness reminds it (bounded by
+  `CHATBOT_TEAM_MAX_NUDGES`, default 12) if it tries to end with open
+  tasks. Subagents may nest up to 3 levels by default
+  (`CHATBOT_MAX_SUBAGENT_SPAWN_DEPTH`, `1` disables nesting); team members
+  cannot spawn further teammates (one team per session, no nested teams).
+  Known deviation from Claude Code: teammates here are synchronous child
+  runs inside the lead's turn (no independent long-lived sessions,
+  idle-wake loops, plan approval or shutdown handshake, and no direct
+  user-to-teammate chat yet). The lead
   synthesises and creates the whole project itself in the current workspace
   (new subfolder when needed), verifies it, and reports structure,
   per-member contributions and evidence — the project description is also
@@ -449,7 +459,7 @@ How Hermes' architecture maps onto what this project already has:
 | Persistent memory (`MEMORY.md`/`USER.md`, memory providers) | — | **Missing**: curated long-term memory is the main thing to build next in this layer |
 | Skills (Agent Skills standard, progressive disclosure) | `skills.js` + MCP skills extension | — |
 | Cron (agent tasks, own session, skill attachment, delivery) | `/schedule` in-process scheduler | Delivery is in-session only (no external platforms) |
-| `delegate_task` subagents (isolated context, restricted toolsets, depth 1) | `subagent` tool (depth 1, profile rank gate, optional model pick) | Sequential only; Hermes runs up to 10 in parallel |
+| `delegate_task` subagents (isolated context, restricted toolsets, depth 1) | `subagent` tool (nesting to 3 levels, profile rank gate, optional model pick, batched parallel runs) | — |
 | Messaging gateway (21+ platforms, pairing/allowlist) | — | **Missing**: web UI is the only surface today |
 | Checkpoints / rollback | Undo snapshots per session (`/undo` `/redo`) | Per-turn snapshots, not whole-tree checkpoints |
 | `execute_code` sandbox | `execute` tool (child-process bridge) | — |
@@ -486,8 +496,9 @@ gate in `tool-executor.js` but do not pass through these hooks.
 Roadmap for this layer, in order: (1) memory files (`MEMORY.md`/`USER.md`
 snapshots injected per session, written by the agent itself under the same
 workspace/permission rules); (2) FTS5 search over past coding sessions;
-(3) parallel subagent execution; (4) additional entry points (CLI/API)
-reusing the same runtime. Nothing in this layer may weaken Section 11's
+(3) additional entry points (CLI/API) reusing the same runtime. Parallel
+subagent execution is done (batched `tasks`, default 20 at once, nesting
+to 3 levels). Nothing in this layer may weaken Section 11's
 hard limits: secrets stay server-side, writes stay jailed, approvals stay
 mandatory where they are today.
 

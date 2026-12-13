@@ -8,11 +8,11 @@ export function parseTextToolCalls(content) {
     const inner = m[2];
     const args = {};
     const getParam = (tag) => ((inner.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`)) || [])[1] || "").trim();
-    for (const tag of ["query", "url", "path", "oldText", "newText", "content", "pattern", "command", "workdir", "format", "include", "question", "patch", "code", "jobId", "input"]) {
+    for (const tag of ["query", "url", "path", "oldText", "newText", "content", "pattern", "command", "workdir", "format", "include", "question", "patch", "code", "jobId", "input", "title", "detail", "assignee", "dependsOn", "status", "result", "to", "body", "name", "task", "profile", "model"]) {
       const v = getParam(tag);
       if (v) args[tag] = v;
     }
-    for (const tag of ["offset", "limit", "timeout", "startLine", "endLine"]) {
+    for (const tag of ["offset", "limit", "timeout", "startLine", "endLine", "taskId"]) {
       const v = getParam(tag);
       if (v && /^\d+$/.test(v)) args[tag] = Number(v);
     }

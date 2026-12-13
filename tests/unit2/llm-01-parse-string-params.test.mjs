@@ -21,6 +21,19 @@ test("parseTextToolCalls: string params (query/path/command/jobId/input/...)", (
   const c = argsOf('<invoke name="edit"><oldText>foo</oldText><newText>bar</newText><content>full text</content><code>return 1</code></invoke>');
   assert.deepEqual(c, { oldText: "foo", newText: "bar", content: "full text", code: "return 1" });
 });
+test("parseTextToolCalls: tham số team_* (title/detail/assignee/dependsOn/taskId)", () => {
+  const a = argsOf('<invoke name="team_task_create"><title>Viết module</title><detail>chi tiết việc</detail><assignee>math-scout</assignee><dependsOn>[147, 148, 149]</dependsOn></invoke>');
+  assert.equal(a.title, "Viết module");
+  assert.equal(a.detail, "chi tiết việc");
+  assert.equal(a.assignee, "math-scout");
+  assert.equal(a.dependsOn, "[147, 148, 149]");
+  const b = argsOf('<invoke name="team_task_claim"><taskId>147</taskId></invoke>');
+  assert.equal(b.taskId, 147);
+  const c = argsOf('<invoke name="subagent"><profile>explore</profile><task>làm việc con</task><name>researcher</name></invoke>');
+  assert.equal(c.profile, "explore");
+  assert.equal(c.task, "làm việc con");
+  assert.equal(c.name, "researcher");
+});
 test("parseTextToolCalls: call shape has id/type/function.name", () => {
   const calls = parseTextToolCalls('<invoke name="read"><path>x.txt</path></invoke>');
   assert.equal(calls[0].type, "function");

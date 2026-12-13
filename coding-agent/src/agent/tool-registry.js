@@ -8,6 +8,17 @@
 import { WEB_SEARCH_TOOL, WEB_FETCH_TOOL } from "../services/search.js";
 import * as browserSvc from "../services/browser.js";
 
+/* Giới hạn subagent giống Claude Code, chỉnh được bằng biến môi trường:
+   - CHATBOT_MAX_CONCURRENT_SUBAGENTS: số việc con chạy song song (mặc định 20).
+   - CHATBOT_MAX_SUBAGENT_SPAWN_DEPTH: số tầng subagent lồng nhau dưới lượt
+     chính (mặc định 3; đặt 1 để tắt lồng). */
+function envPositiveInt(name, fallback) {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+export const MAX_CONCURRENT_SUBAGENTS = envPositiveInt("CHATBOT_MAX_CONCURRENT_SUBAGENTS", 20);
+export const MAX_SUBAGENT_DEPTH = envPositiveInt("CHATBOT_MAX_SUBAGENT_SPAWN_DEPTH", 3);
+
 const READ_TOOL = {
   type: "function",
   function: {
@@ -177,7 +188,7 @@ const SUBAGENT_TOOL = {
   type: "function",
   function: {
     name: "subagent",
-    description: "Mở một lượt agent con độc lập để làm một nhiệm vụ con khép kín, rồi trả kết quả tóm tắt về cho bạn. profile gồm build (được sửa), plan (chỉ phân tích), explore (chỉ tìm/đọc) và không cao hơn chế độ hiện tại. Dùng cho việc tách biệt rõ ràng như lập bản đồ thư mục hay rà soát một phần code; đừng dùng cho việc nhỏ làm ngay được. Tự chọn model cho việc con khi cần năng lực khác hẳn (ví dụ phân tích ảnh cần model thị giác): truyền model=<id trong danh sách model khả dụng ở ngữ cảnh hệ thống>; bỏ trống thì subagent dùng cùng model với bạn. Subagent con không có công cụ memory và không có công cụ question (chỉ lượt chính mới được ghi bộ nhớ bền vững và hỏi người dùng). Để chạy nhiều việc con độc lập cùng lúc, truyền tasks là mảng tối đa 3 phần tử {profile, task, model?} thay cho bộ ba profile/task/model đơn lẻ; các phần tử chạy song song và kết quả trả về theo từng phần tử.",
+    description: "Mở một lượt agent con độc lập để làm một nhiệm vụ con khép kín, rồi trả kết quả tóm tắt về cho bạn. profile gồm build (được sửa), plan (chỉ phân tích), explore (chỉ tìm/đọc) và không cao hơn chế độ hiện tại. Dùng cho việc tách biệt rõ ràng như lập bản đồ thư mục hay rà soát một phần code; đừng dùng cho việc nhỏ làm ngay được. Tự chọn model cho việc con khi cần năng lực khác hẳn (ví dụ phân tích ảnh cần model thị giác): truyền model=<id trong danh sách model khả dụng ở ngữ cảnh hệ thống>; bỏ trống thì subagent dùng cùng model với bạn. Subagent con không có công cụ memory và không có công cụ question (chỉ lượt chính mới được ghi bộ nhớ bền vững và hỏi người dùng); subagent con tự mở được subagent của nó tới độ sâu cho phép. Để chạy nhiều việc con độc lập cùng lúc, truyền tasks là mảng {profile, task, model?, name?} thay cho bộ ba profile/task/model đơn lẻ; số phần tử do bạn tự quyết theo khối lượng việc (không có giới hạn cứng; mặc định chạy song song tối đa 20 việc một lúc) và kết quả trả về theo từng phần tử.",
     parameters: {
       type: "object",
       properties: {
@@ -187,8 +198,7 @@ const SUBAGENT_TOOL = {
         model: { type: "string", description: "Tuỳ chọn: id model cho subagent khi việc con cần model khác (ví dụ model thị giác để phân tích ảnh). Chỉ dùng id trong danh sách model khả dụng ở ngữ cảnh hệ thống." },
         tasks: {
           type: "array",
-          maxItems: 3,
-          description: "Tuỳ chọn: tối đa 3 nhiệm vụ con chạy song song, mỗi phần tử gồm profile, task và model tuỳ chọn. Khi tasks hợp lệ (mảng không rỗng), bỏ qua profile/task/model đơn lẻ.",
+          description: "Tuỳ chọn: mảng nhiệm vụ con chạy song song, mỗi phần tử gồm profile, task, name và model tuỳ chọn. Số phần tử do bạn quyết theo khối lượng việc; mặc định tối đa 20 việc chạy song song một lúc, phần dư tự xếp hàng. Khi tasks hợp lệ (mảng không rỗng), bỏ qua profile/task/model đơn lẻ.",
           items: {
             type: "object",
             properties: {
@@ -291,7 +301,7 @@ const META_BY_NAME = {
   question: { toolsets: ["interaction"], profiles: ALL_PROFILES, depthZeroOnly: true },
   skill: { toolsets: ["skills"], profiles: ALL_PROFILES, readOnly: true },
   memory: { toolsets: ["memory"], profiles: ALL_PROFILES, depthZeroOnly: true },
-  subagent: { toolsets: ["delegation"], profiles: ALL_PROFILES, depthZeroOnly: true },
+  subagent: { toolsets: ["delegation"], profiles: ALL_PROFILES, depthLimited: true },
   edit: { toolsets: ["file"], profiles: BUILD_ONLY },
   write: { toolsets: ["file"], profiles: BUILD_ONLY },
   patch: { toolsets: ["file"], profiles: BUILD_ONLY },
@@ -325,8 +335,9 @@ export function isReadOnlyTool(name) {
   return TOOL_REGISTRY.get(name)?.readOnly === true;
 }
 
-/* Hồ sơ build/plan/explore + độ sâu lồng (subagent con không có subagent
-   con và không được hỏi người dùng) + cổng khả dụng trình duyệt. */
+/* Hồ sơ build/plan/explore + độ sâu lồng (subagent con không có `question`/
+   `memory`, nhưng tự lồng tiếp tới CHATBOT_MAX_SUBAGENT_SPAWN_DEPTH) + cổng
+   khả dụng trình duyệt. */
 /* Công cụ điều phối agent team (chỉ gắn khi phiên chạy /team): bảng việc
    chung có khóa nhận việc + hộp thư giữa các thành viên. */
 export const TEAM_TOOLS = [
@@ -341,7 +352,7 @@ export const TEAM_TOOLS = [
           title: { type: "string", description: "Tên ngắn gọn của nhiệm vụ" },
           detail: { type: "string", description: "Mô tả chi tiết, tiêu chí xong" },
           assignee: { type: "string", description: "Tên thành viên được giao (tùy chọn)" },
-          dependsOn: { type: "number", description: "Id nhiệm vụ phải hoàn thành trước (tùy chọn)" },
+          dependsOn: { type: "string", description: "Tuỳ chọn: id các nhiệm vụ phải hoàn thành trước, gửi dạng chuỗi — một id như \"54\" hoặc nhiều id dạng mảng JSON như \"[54, 55]\"." },
         },
         required: ["title"],
       },
@@ -409,11 +420,12 @@ export const TEAM_TOOLS = [
   },
 ];
 
-export function toolsForProfile(profile, depth = 0, browserAvailable = true) {
+export function toolsForProfile(profile, depth = 0, browserAvailable = true, maxDepth = MAX_SUBAGENT_DEPTH) {
   const out = [];
   for (const entry of TOOL_REGISTRY.values()) {
     if (!entry.profiles.includes(profile)) continue;
     if (depth > 0 && entry.depthZeroOnly) continue;
+    if (entry.depthLimited && depth >= maxDepth) continue;
     if (!browserAvailable && entry.toolsets.includes("browser")) continue;
     out.push(entry.def);
   }

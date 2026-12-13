@@ -23,4 +23,4 @@ Mỗi lượt làm việc nhận vào một mảng `messages` đã dựng sẵn 
 
 ## Subagent trong cùng khuôn
 
-Công cụ `subagent` mở một lượt `runAgent` con độc lập (độ sâu 1, không lồng tiếp): profile của con không vượt profile cha theo bậc explore < plan < build, con không có công cụ `question`/`memory`, và kết quả trả về cho cha chỉ là bản tóm tắt. Chi tiết quyền nằm ở tài liệu 16.
+Công cụ `subagent` mở một lượt `runAgent` con độc lập: profile của con không vượt profile cha theo bậc explore < plan < build, con không có công cụ `question`/`memory`, và kết quả trả về cho cha chỉ là bản tóm tắt. Subagent con tự mở được subagent của nó tới độ sâu cho phép (mặc định 3 tầng dưới lượt chính, chỉnh bằng `CHATBOT_MAX_SUBAGENT_SPAWN_DEPTH`); nhiều việc con chạy song song theo `CHATBOT_MAX_CONCURRENT_SUBAGENTS` (mặc định 20). Trong agent team, thành viên không mở thêm teammate. Chi tiết quyền nằm ở tài liệu 16.

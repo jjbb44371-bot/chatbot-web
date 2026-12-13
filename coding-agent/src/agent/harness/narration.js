@@ -49,7 +49,7 @@ export function describeToolCall(toolName, args) {
     case "question": return "hỏi bạn một câu";
     case "skill": return `nạp kỹ năng ${String(args?.id || "")}`;
     case "subagent": return Array.isArray(args?.tasks) && args.tasks.length
-      ? `giao ${Math.min(3, args.tasks.length)} việc con cho subagent chạy song song`
+      ? `giao ${args.tasks.length} việc con cho subagent chạy song song`
       : `giao việc con cho subagent (${args?.profile || "explore"})`;
     case "memory": return `${args?.action || "read"} bộ nhớ bền vững (${args?.target || "memory"})`;
     case "execute": return "chạy đoạn code điều phối công cụ";

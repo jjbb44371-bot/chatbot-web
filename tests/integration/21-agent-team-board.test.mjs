@@ -24,6 +24,26 @@ const dynClaimFirstPending = () => (body) => {
   const m = allMessageText(body).match(/#(\d+) \[pending\]/);
   return toolItem("team_task_claim", { taskId: m ? Number(m[1]) : 0 }, "call_team_claim_" + Math.random().toString(36).slice(2, 6));
 };
+/* Lead chốt các nhiệm vụ còn mở bằng kết quả teammate đã trả về, trước khi
+   kết thúc lượt — harness nhắc lead không kết thúc khi bảng còn việc. */
+const dynLeadMarksDone = () => {
+  let i = 0;
+  let knownIds = [];
+  return (body) => {
+    const msgs = body?.messages || [];
+    const sys = String(msgs[0]?.content || "");
+    /* Lượt nén ngữ cảnh / rà soát mục tiêu dùng chung hàng đợi kịch bản:
+       trả lời đúng dạng của chúng, không tính là một lần chốt việc. */
+    if (sys.includes("nén ngữ cảnh"))
+      return textItem("Tóm tắt: team đã tạo bảng việc, đọc note.txt, tạo file đầu ra; lead đang chốt các nhiệm vụ còn mở trên bảng.");
+    if (sys.includes("rà soát độc lập")) return textItem(REVIEWER_DONE);
+    const ids = [...new Set([...allMessageText(body).matchAll(/#(\d+) \[/g)].map((m) => Number(m[1])))];
+    if (ids.length) knownIds = ids;
+    const id = knownIds[Math.min(i, knownIds.length - 1)] || 0;
+    i++;
+    return toolItem("team_task_update", { taskId: id, status: "done", result: "lead chốt theo kết quả teammate" }, `call_team_done_${i}`);
+  };
+};
 const REVIEWER_DONE = JSON.stringify({
   achieved: true, reason: "Bảng việc đã có nhiệm vụ, hộp thư có tin và file đầu ra đã tạo.",
   criteria: [{ done: true, evidence: "team-board-output.txt đã được ghi" }],
@@ -33,6 +53,7 @@ test("agent team: bảng việc + mailbox + tự nhận việc + lead tổng h�
   const ws = makeTempWorkspace(t, "cb-it-teamboard-");
   fs.writeFileSync(path.join(ws, "note.txt"), "dòng đầu của note cho team\n", "utf8");
 
+  const leadMarksDone = dynLeadMarksDone();
   const ctx = await setupIntegration(t, {
     script: [
       toolItem("team_task_create", { title: "Đọc note cho team", assignee: "researcher" }, "call_team_create_1"),
@@ -51,6 +72,9 @@ test("agent team: bảng việc + mailbox + tự nhận việc + lead tổng h�
       textItem("CHILD_DONE_B"),
       toolItem("team_task_list", {}, "call_team_list_lead"),
       toolItem("write", { path: "team-board-output.txt", content: "board-ok\n" }, "call_team_write"),
+      leadMarksDone,
+      leadMarksDone,
+      leadMarksDone,
       textItem("TEAM2_FINAL: team đã hoàn thành bảng việc và tạo file đầu ra."),
       textItem(REVIEWER_DONE),
     ],

@@ -49,6 +49,9 @@ async function runUserCode(code) {
       read: call("read"), glob: call("glob"), grep: call("grep"),
       edit: call("edit"), write: call("write"), patch: call("patch"),
       shell: call("shell"), websearch: call("websearch"), webfetch: call("webfetch"),
+      team_task_create: call("team_task_create"), team_task_list: call("team_task_list"),
+      team_task_update: call("team_task_update"), team_task_claim: call("team_task_claim"),
+      team_send_message: call("team_send_message"), team_read_inbox: call("team_read_inbox"),
     };
     globalThis.console = { log: (...a) => log(a) };
   })(__bridge, __log)`, ctx);

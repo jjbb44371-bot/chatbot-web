@@ -1,7 +1,7 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import {
-  createTeamTask, listTeamTasks, claimTeamTask, updateTeamTask,
+  createTeamTask, listTeamTasks, claimTeamTask, updateTeamTask, releaseTeamTasks,
   postTeamMessage, readTeamInbox, peekTeamInbox, teamSnapshot, formatTeamBoard, deleteTeamData,
 } from "../../coding-agent/src/db.js";
 
@@ -36,6 +36,58 @@ test("bảng việc: phụ thuộc chặn nhận việc, claim độc quyền, h
   assert.equal(tasks[0].result, "đã đọc xong");
 });
 
+test("dependsOn=0 được coi là không có phụ thuộc (lead thật đã tạo kiểu này)", () => {
+  const t = createTeamTask(SID, { title: "Việc tự do", dependsOn: 0 });
+  assert.equal(t.dependsOn, null);
+  const claimed = claimTeamTask(SID, t.id, "researcher");
+  assert.equal(claimed.ok, true);
+});
+
+test("phụ thuộc nhiều nhiệm vụ: chờ tất cả hoàn thành mới nhận được", () => {
+  const a = createTeamTask(SID, { title: "Việc A" });
+  const b = createTeamTask(SID, { title: "Việc B" });
+  const c = createTeamTask(SID, { title: "Việc tổng hợp", dependsOn: [a.id, b.id] });
+  assert.deepEqual(c.dependsOn, [a.id, b.id]);
+  assert.equal(claimTeamTask(SID, c.id, "lead").ok, false);
+  claimTeamTask(SID, a.id, "member-a");
+  updateTeamTask(SID, a.id, { status: "done" });
+  assert.equal(claimTeamTask(SID, c.id, "lead").ok, false, "vẫn chờ Việc B");
+  claimTeamTask(SID, b.id, "member-b");
+  updateTeamTask(SID, b.id, { status: "done" });
+  assert.equal(claimTeamTask(SID, c.id, "lead").ok, true);
+});
+
+test("dependsOn nhận mảng, chuỗi '54, 55', '#54' và khoảng '54-57'", () => {
+  const a = createTeamTask(SID, { title: "A" });
+  const b = createTeamTask(SID, { title: "B" });
+  const c = createTeamTask(SID, { title: "C" });
+  const multi = createTeamTask(SID, { title: "Chuỗi", dependsOn: `${a.id}, ${b.id}` });
+  assert.deepEqual(multi.dependsOn, [a.id, b.id]);
+  const hash = createTeamTask(SID, { title: "Hash", dependsOn: `#${c.id}` });
+  assert.equal(hash.dependsOn, c.id);
+  const range = createTeamTask(SID, { title: "Khoảng", dependsOn: `${a.id}-${c.id}` });
+  assert.deepEqual(range.dependsOn, [a.id, b.id, c.id]);
+  const json = createTeamTask(SID, { title: "JSON", dependsOn: JSON.stringify([a.id, c.id]) });
+  assert.deepEqual(json.dependsOn, [a.id, c.id]);
+  const nested = createTeamTask(SID, { title: "Lồng mảng", dependsOn: [[a.id, b.id]] });
+  assert.deepEqual(nested.dependsOn, [a.id, b.id], "model thật gửi dependsOn dạng mảng lồng [[147,148,149]]");
+});
+
+test("releaseTeamTasks: trả nhiệm vụ in_progress về pending, giữ assignee, nhận lại được", () => {
+  const t = createTeamTask(SID, { title: "Việc bị bỏ dở", assignee: "slacker" });
+  assert.equal(claimTeamTask(SID, t.id, "slacker").ok, true);
+  assert.deepEqual(releaseTeamTasks(SID, "slacker"), [t.id]);
+  const afterRelease = listTeamTasks(SID).find((x) => x.id === t.id);
+  assert.equal(afterRelease.status, "pending");
+  assert.equal(afterRelease.assignee, "slacker");
+  assert.match(afterRelease.result, /tự động/);
+  assert.equal(claimTeamTask(SID, t.id, "slacker").ok, true, "giao lại cho đúng người thì nhận được");
+  updateTeamTask(SID, t.id, { status: "done", result: "xong khi làm lại" });
+  // Không có gì in_progress của người khác thì không đụng vào.
+  assert.deepEqual(releaseTeamTasks(SID, "nobody"), []);
+  assert.deepEqual(releaseTeamTasks(SID, "slacker"), [], "việc đã done không bị trả về");
+});
+
 test("hộp thư: nhắn đích danh + broadcast, đọc đánh dấu đã đọc đúng phạm vi", () => {
   postTeamMessage(SID, "researcher", "writer", "phát hiện dòng đầu ở note");
   postTeamMessage(SID, "lead", "everyone", "mọi người chú ý hạn chót");
@@ -57,7 +109,7 @@ test("hộp thư: nhắn đích danh + broadcast, đọc đánh dấu đã đọ
   assert.ok(leadInbox.some((m) => m.body === "đã nhận việc ghi nhận"));
 
   const snap = teamSnapshot(SID, "lead");
-  assert.equal(snap.tasks.length, 2);
+  assert.ok(snap.tasks.length >= 2);
   const board = formatTeamBoard(snap, "lead");
   assert.match(board, /#\d+ \[done\] Đọc note/);
 });
