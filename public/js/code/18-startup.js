@@ -20,7 +20,7 @@ function readFragmentAuth() {
         user = { username: fragUser };
       }
       if (user) {
-        currentUser = user;
+        codeCurrentUser = user;
         storeUser(user);
       }
     }
@@ -31,27 +31,27 @@ function readFragmentAuth() {
 
 function checkHealth() {
   fetch("/api/health")
-    .then((res) => setStatus(res.ok ? "Đã kết nối — hãy đăng nhập để bắt đầu" : "Chưa đăng nhập"))
-    .catch(() => setStatus("Không kết nối được máy chủ"));
+    .then((res) => setCodeStatus(res.ok ? "Đã kết nối — hãy đăng nhập để bắt đầu" : "Chưa đăng nhập"))
+    .catch(() => setCodeStatus("Không kết nối được máy chủ"));
 }
 
 async function init() {
   readFragmentAuth();
-  loadSettings();
+  codeLoadSettings();
   syncModeWarning();
   if (!token) {
     showLoginView();
     checkHealth();
     return;
   }
-  setStatus("Đang kết nối…");
+  setCodeStatus("Đang kết nối…");
   try {
     const res = await fetch("/api/auth/me", {
       headers: { Authorization: "Bearer " + token },
     });
     const data = await res.json().catch(() => ({}));
     if (res.ok) {
-      const user = data.user || currentUser || { username: "" };
+      const user = data.user || codeCurrentUser || { username: "" };
       enterWorkbench(typeof user === "string" ? { username: user } : user);
       return;
     }

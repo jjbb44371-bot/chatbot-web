@@ -6,7 +6,7 @@ function showLoginView() {
   loginView.style.display = "";
   userChip.style.display = "none";
   logoutBtn.style.display = "none";
-  setStatus("Chưa đăng nhập");
+  setCodeStatus("Chưa đăng nhập");
 }
 
 function showWorkbenchView() {
@@ -14,14 +14,14 @@ function showWorkbenchView() {
   workbenchView.style.display = "";
   userChip.style.display = "";
   logoutBtn.style.display = "";
-  userChip.textContent = (currentUser && currentUser.username) || "";
-  setStatus("Sẵn sàng");
+  userChip.textContent = (codeCurrentUser && codeCurrentUser.username) || "";
+  setCodeStatus("Sẵn sàng");
 }
 
 function enterWorkbench(user) {
-  if (typeof user === "string") currentUser = { username: user };
-  else if (user && typeof user === "object") currentUser = user;
-  if (currentUser && currentUser.username) storeUser(currentUser);
+  if (typeof user === "string") codeCurrentUser = { username: user };
+  else if (user && typeof user === "object") codeCurrentUser = user;
+  if (codeCurrentUser && codeCurrentUser.username) storeUser(codeCurrentUser);
   showWorkbenchView();
   loadModels();
   loadSessions();

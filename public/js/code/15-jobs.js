@@ -54,7 +54,7 @@ function handleStreamEvent(ev) {
   if (ev.type === "session") {
     if (ev.sessionId) {
       currentSessionId = ev.sessionId;
-      renderSessionList();
+      renderCodeSessionList();
     }
   } else if (ev.type === "tool.update") {
     finalizeAssistantBubble();

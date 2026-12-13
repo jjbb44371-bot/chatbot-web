@@ -16,9 +16,9 @@ function renderInline(escaped) {
   return s;
 }
 
-function renderMarkdown(text) {
+function codeRenderMarkdown(text) {
   const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
-  const inline = (raw) => renderInline(escapeHtml(raw));
+  const inline = (raw) => renderInline(codeEscapeHtml(raw));
   let html = "";
   let i = 0;
   while (i < lines.length) {
@@ -28,7 +28,7 @@ function renderMarkdown(text) {
       i++;
       while (i < lines.length && !lines[i].trim().startsWith("```")) { buf.push(lines[i]); i++; }
       if (i < lines.length) i++;
-      html += "<pre><code>" + escapeHtml(buf.join("\n")) + "</code></pre>";
+      html += "<pre><code>" + codeEscapeHtml(buf.join("\n")) + "</code></pre>";
       continue;
     }
     if (!line.trim()) { i++; continue; }

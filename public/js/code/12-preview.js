@@ -166,8 +166,8 @@ async function openSession(id) {
     currentSessionId = id;
     applySessionToControls(data.session || null);
     renderSessionEvents(Array.isArray(data.events) ? data.events : []);
-    renderSessionList();
-    setStatus("Sẵn sàng");
+    renderCodeSessionList();
+    setCodeStatus("Sẵn sàng");
   } catch (e) {
     appendErrorBubble("Không kết nối được máy chủ. Vui lòng kiểm tra lại đường truyền rồi thử lại.");
   }
@@ -177,8 +177,8 @@ newSessionBtn.addEventListener("click", async () => {
   await stopStreaming();
   currentSessionId = null;
   resetTimelineState();
-  renderSessionList();
+  renderCodeSessionList();
   closeSessionsOnMobile();
-  setStatus("Sẵn sàng");
+  setCodeStatus("Sẵn sàng");
   taskInput.focus();
 });

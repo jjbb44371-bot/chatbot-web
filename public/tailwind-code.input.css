@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 @source "./code.html";
+@source "./index.html";
 @source "./js/code/**/*.js";
 
 @theme inline {
@@ -16,251 +17,251 @@
 }
 
 @layer base {
-  :root {
+  #codeView {
     --green: #76B900; --green-dark: #5a8f00;
     --bg: #0e1113; --panel: #171b1e; --panel2: #1e2428;
     --text: #eef2f4; --muted: #9aa7ad; --border: #2b3338;
     --user-bg: #2f4708;
     --radius: 16px;
   }
-  html, body { height: 100%; }
-  body {
+  #codeView html, body { height: 100%; }
+  #codeView {
     margin: 0;
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
     background: var(--bg);
     color: var(--text);
   }
-  a { @apply text-brand; }
+  #codeView a { @apply text-brand; }
 }
 
 @layer components {
-  .btn {
+  #codeView .btn {
     @apply border border-line bg-panel2 text-ink px-4 py-2.5 rounded-full font-[inherit] text-sm font-semibold cursor-pointer no-underline inline-block;
   }
-  .btn:hover { filter: brightness(1.15); }
-  .btn-primary { @apply bg-brand border-brand text-white; }
-  .btn-primary:hover { @apply bg-branddark; }
-  .btn-danger { @apply bg-[#b3261e] border-[#b3261e] text-white; }
-  .btn-sm { @apply px-3 py-[7px] text-[13px]; }
-  .btn:disabled { @apply opacity-45 cursor-not-allowed; }
-  .icon-btn {
+  #codeView .btn:hover { filter: brightness(1.15); }
+  #codeView .btn-primary { @apply bg-brand border-brand text-white; }
+  #codeView .btn-primary:hover { @apply bg-branddark; }
+  #codeView .btn-danger { @apply bg-[#b3261e] border-[#b3261e] text-white; }
+  #codeView .btn-sm { @apply px-3 py-[7px] text-[13px]; }
+  #codeView .btn:disabled { @apply opacity-45 cursor-not-allowed; }
+  #codeView .icon-btn {
     @apply w-10 h-10 rounded-full border border-line bg-panel text-ink text-lg cursor-pointer flex-none;
   }
 
-  .topbar {
+  #codeView .topbar {
     @apply flex items-center gap-3 px-4 py-2.5 bg-panel border-b border-line;
   }
-  .topbar-title { @apply flex-1 min-w-0; }
-  .topbar-title strong { @apply block truncate; }
-  .topbar-title span { @apply text-muted text-[13px]; }
-  .user-chip { @apply text-[13px] font-bold text-brand max-w-40 truncate; }
+  #codeView .topbar-title { @apply flex-1 min-w-0; }
+  #codeView .topbar-title strong { @apply block truncate; }
+  #codeView .topbar-title span { @apply text-muted text-[13px]; }
+  #codeView .user-chip { @apply text-[13px] font-bold text-brand max-w-40 truncate; }
 
-  .field { @apply flex flex-col gap-1.5 text-sm; }
-  .field > span { @apply font-semibold; }
-  .field input[type="text"], .field input[type="password"], .field select, .field textarea {
+  #codeView .field { @apply flex flex-col gap-1.5 text-sm; }
+  #codeView .field > span { @apply font-semibold; }
+  #codeView .field input[type="text"], .field input[type="password"], .field select, .field textarea {
     @apply w-full px-3 py-2.5 rounded-[10px] border border-line bg-panel2 text-ink font-[inherit] text-sm outline-none;
   }
-  .field textarea { @apply resize-y leading-normal; }
-  .field input:focus, .field select:focus, .field textarea:focus { @apply border-brand; }
-  .field.grow { @apply flex-1 min-w-[180px]; }
+  #codeView .field textarea { @apply resize-y leading-normal; }
+  #codeView .field input:focus, .field select:focus, .field textarea:focus { @apply border-brand; }
+  #codeView .field.grow { @apply flex-1 min-w-[180px]; }
 
-  .login-wrap { @apply grid place-items-center p-5; min-height: calc(100dvh - 61px); padding: 20px 16px; }
-  .login-card {
+  #codeView .login-wrap { @apply grid place-items-center p-5; min-height: calc(100dvh - 61px); padding: 20px 16px; }
+  #codeView .login-card {
     @apply w-full max-w-100 bg-panel border border-line rounded-[20px] px-[22px] py-[26px] flex flex-col gap-3.5;
   }
-  .login-card h2 { @apply m-0 text-[22px]; }
-  .login-sub { @apply m-0 text-muted text-[13px] leading-relaxed; }
-  .login-submit { @apply w-full; }
-  .login-note { @apply m-0 text-muted text-[12.5px] leading-relaxed; }
-  .auth-error {
+  #codeView .login-card h2 { @apply m-0 text-[22px]; }
+  #codeView .login-sub { @apply m-0 text-muted text-[13px] leading-relaxed; }
+  #codeView .login-submit { @apply w-full; }
+  #codeView .login-note { @apply m-0 text-muted text-[12.5px] leading-relaxed; }
+  #codeView .auth-error {
     @apply m-0 text-[#ff9d97] border border-[#b3261e] rounded-[10px] px-3 py-[9px] text-[13px] leading-normal;
     background: rgba(179,38,30,.15);
   }
 
-  .controls { @apply flex flex-wrap gap-3 items-end mt-3.5 mx-4 px-4 py-3.5; }
-  .card { @apply bg-panel border border-line; border-radius: var(--radius); }
-  .mode-warning {
+  #codeView .controls { @apply flex flex-wrap gap-3 items-end mt-3.5 mx-4 px-4 py-3.5; }
+  #codeView .card { @apply bg-panel border border-line; border-radius: var(--radius); }
+  #codeView .mode-warning {
     @apply mt-2.5 mx-4 px-3.5 py-2.5 rounded-xl text-[13px] leading-relaxed text-[#ffb4ac] border border-[#b3261e];
     background: rgba(179,38,30,.18);
   }
 
-  .layout { @apply grid gap-3.5 px-4 pt-3.5 pb-4 items-start; grid-template-columns: 250px 1fr; }
-  #workbenchView.sessions-closed .layout { grid-template-columns: 1fr; }
-  #workbenchView.sessions-closed .sessions-pane { @apply hidden; }
-  .sessions-backdrop { @apply hidden; }
-  .sessions-pane { @apply flex flex-col gap-2.5; }
-  .chat-head { @apply flex items-center gap-2.5 pb-2; }
-  .chat-head .s-meta { @apply flex-1 min-w-0; }
-  .file-activity {
+  #codeView .layout { @apply grid gap-3.5 px-4 pt-3.5 pb-4 items-start; grid-template-columns: 250px 1fr; }
+  #codeView #workbenchView.sessions-closed .layout { grid-template-columns: 1fr; }
+  #codeView #workbenchView.sessions-closed .sessions-pane { @apply hidden; }
+  #codeView .sessions-backdrop { @apply hidden; }
+  #codeView .sessions-pane { @apply flex flex-col gap-2.5; }
+  #codeView .chat-head { @apply flex items-center gap-2.5 pb-2; }
+  #codeView .chat-head .s-meta { @apply flex-1 min-w-0; }
+  #codeView .file-activity {
     @apply flex items-center gap-2 px-3 py-[7px] mb-2 border border-line rounded-full bg-panel2 text-[12.5px] text-muted;
   }
-  .fa-dot { @apply w-2 h-2 rounded-full bg-brand flex-none; animation: blink 1.1s infinite; }
-  .preview-panel { @apply mb-2.5 overflow-hidden; }
-  .preview-head { @apply flex items-center gap-2 px-2.5 py-2 border-b border-line text-[13px] flex-wrap; }
-  .preview-head .s-meta { @apply flex-1 min-w-0; }
-  .preview-pick-on { @apply bg-brand! text-white!; }
-  .preview-frame { @apply w-full block border-0 bg-white; height: 46vh; }
-  .browser-shot { @apply w-full block bg-white cursor-pointer; max-height: 52vh; object-fit: contain; }
-  .browser-meta { @apply px-2.5 py-1.5 text-[12px] text-muted; }
-  .browser-snapshot { @apply m-0 px-2.5 py-2 text-[12px] whitespace-pre-wrap break-words border-t border-line; max-height: 30vh; overflow: auto; }
-  .preview-comment { @apply flex items-center gap-2 px-2.5 py-2 border-t border-line flex-wrap; }
-  .preview-chip {
+  #codeView .fa-dot { @apply w-2 h-2 rounded-full bg-brand flex-none; animation: blink 1.1s infinite; }
+  #codeView .preview-panel { @apply mb-2.5 overflow-hidden; }
+  #codeView .preview-head { @apply flex items-center gap-2 px-2.5 py-2 border-b border-line text-[13px] flex-wrap; }
+  #codeView .preview-head .s-meta { @apply flex-1 min-w-0; }
+  #codeView .preview-pick-on { @apply bg-brand! text-white!; }
+  #codeView .preview-frame { @apply w-full block border-0 bg-white; height: 46vh; }
+  #codeView .browser-shot { @apply w-full block bg-white cursor-pointer; max-height: 52vh; object-fit: contain; }
+  #codeView .browser-meta { @apply px-2.5 py-1.5 text-[12px] text-muted; }
+  #codeView .browser-snapshot { @apply m-0 px-2.5 py-2 text-[12px] whitespace-pre-wrap break-words border-t border-line; max-height: 30vh; overflow: auto; }
+  #codeView .preview-comment { @apply flex items-center gap-2 px-2.5 py-2 border-t border-line flex-wrap; }
+  #codeView .preview-chip {
     @apply font-mono text-xs bg-panel2 border border-brand rounded-full px-2.5 py-1 max-w-full truncate;
   }
-  .preview-comment input {
+  #codeView .preview-comment input {
     @apply flex-1 min-w-40 px-2.5 py-2 rounded-[10px] border border-line bg-panel2 text-ink font-[inherit] text-[13px];
   }
-  .session-list { @apply flex flex-col gap-1.5 max-h-[60vh] overflow-auto; }
-  .session-item {
+  #codeView .session-list { @apply flex flex-col gap-1.5 max-h-[60vh] overflow-auto; }
+  #codeView .session-item {
     @apply flex items-center gap-2 w-full text-left bg-panel border border-line text-ink rounded-xl px-3 py-[9px] cursor-pointer font-[inherit];
   }
-  .session-item:hover { @apply border-brand; }
-  .session-item.active { @apply border-brand bg-userbg; }
-  .session-item .s-main { @apply flex-1 min-w-0; }
-  .s-title { @apply block text-[13px] font-semibold truncate; }
-  .s-meta { @apply block text-[11.5px] text-muted truncate; }
-  .session-del { @apply flex-none bg-transparent border-0 text-muted text-[15px] cursor-pointer p-1; }
-  .session-del:hover { @apply text-[#e5534b]; }
+  #codeView .session-item:hover { @apply border-brand; }
+  #codeView .session-item.active { @apply border-brand bg-userbg; }
+  #codeView .session-item .s-main { @apply flex-1 min-w-0; }
+  #codeView .s-title { @apply block text-[13px] font-semibold truncate; }
+  #codeView .s-meta { @apply block text-[11.5px] text-muted truncate; }
+  #codeView .session-del { @apply flex-none bg-transparent border-0 text-muted text-[15px] cursor-pointer p-1; }
+  #codeView .session-del:hover { @apply text-[#e5534b]; }
 
-  .chat-pane { @apply flex flex-col min-w-0; }
-  .timeline {
+  #codeView .chat-pane { @apply flex flex-col min-w-0; }
+  #codeView .timeline {
     @apply flex flex-col gap-3 overflow-y-auto overflow-x-hidden px-0.5 pt-1 pb-3;
     min-height: 300px; max-height: 62vh;
   }
-  .msg-row { @apply flex gap-2.5 max-w-[840px] w-full mx-auto min-w-0; }
-  .msg-row.user { @apply flex-row-reverse; }
-  .msg-row > div { @apply min-w-0; }
-  .avatar {
+  #codeView .msg-row { @apply flex gap-2.5 max-w-[840px] w-full mx-auto min-w-0; }
+  #codeView .msg-row.user { @apply flex-row-reverse; }
+  #codeView .msg-row > div { @apply min-w-0; }
+  #codeView .avatar {
     @apply w-[34px] h-[34px] rounded-full flex-none grid place-items-center text-xs font-extrabold bg-brand text-white;
   }
-  .msg-row.user .avatar { @apply bg-[#39424a]; }
-  .bubble {
+  #codeView .msg-row.user .avatar { @apply bg-[#39424a]; }
+  #codeView .bubble {
     @apply bg-panel2 border border-line px-4 py-3 leading-relaxed text-[15px] min-w-0;
     border-radius: var(--radius);
     word-break: break-word; overflow-wrap: anywhere;
   }
-  .msg-row.user .bubble { @apply bg-userbg border-brand; }
-  .bubble p { @apply mb-2; }
-  .bubble p:last-child { @apply mb-0; }
-  .bubble ul, .bubble ol { @apply mt-1 mb-2 pl-[22px]; }
-  .bubble code { @apply bg-[rgba(127,127,127,.25)] px-1.5 py-px rounded-md text-[.9em]; }
-  .bubble pre {
+  #codeView .msg-row.user .bubble { @apply bg-userbg border-brand; }
+  #codeView .bubble p { @apply mb-2; }
+  #codeView .bubble p:last-child { @apply mb-0; }
+  #codeView .bubble ul, .bubble ol { @apply mt-1 mb-2 pl-[22px]; }
+  #codeView .bubble code { @apply bg-[rgba(127,127,127,.25)] px-1.5 py-px rounded-md text-[.9em]; }
+  #codeView .bubble pre {
     @apply bg-[#0b0e10] text-[#e8f5d8] rounded-xl p-3 overflow-x-auto max-w-full;
   }
-  .bubble pre code { @apply bg-transparent p-0 text-inherit; }
-  .bubble a { @apply text-brand; }
-  .msg.error .bubble { @apply border-[#b3261e] bg-[#3a1414] text-[#ffd9d6]; }
+  #codeView .bubble pre code { @apply bg-transparent p-0 text-inherit; }
+  #codeView .bubble a { @apply text-brand; }
+  #codeView .msg.error .bubble { @apply border-[#b3261e] bg-[#3a1414] text-[#ffd9d6]; }
 
-  .tool-card {
+  #codeView .tool-card {
     @apply border border-line rounded-[14px] bg-panel px-3.5 py-2.5 max-w-[840px] w-full mx-auto min-w-0;
   }
-  .tool-head { @apply flex items-center gap-2 text-[13px]; }
-  .tool-name { @apply font-bold font-mono; }
-  .tool-status { @apply text-[11px] font-bold rounded-full px-[9px] py-0.5 border border-line text-muted; }
-  .tool-status.running { @apply text-brand border-brand; }
-  .tool-status.completed { @apply text-[#9ccc65] border-[#9ccc65]; }
-  .tool-status.error { @apply text-[#ff9d97] border-[#b3261e]; }
-  .tool-args { @apply text-[12.5px] text-muted mt-[3px] break-all; }
-  .tool-output {
+  #codeView .tool-head { @apply flex items-center gap-2 text-[13px]; }
+  #codeView .tool-name { @apply font-bold font-mono; }
+  #codeView .tool-status { @apply text-[11px] font-bold rounded-full px-[9px] py-0.5 border border-line text-muted; }
+  #codeView .tool-status.running { @apply text-brand border-brand; }
+  #codeView .tool-status.completed { @apply text-[#9ccc65] border-[#9ccc65]; }
+  #codeView .tool-status.error { @apply text-[#ff9d97] border-[#b3261e]; }
+  #codeView .tool-args { @apply text-[12.5px] text-muted mt-[3px] break-all; }
+  #codeView .tool-output {
     @apply mt-2 bg-panel2 border border-line rounded-[10px] px-3 py-2.5 text-[12.5px] leading-relaxed whitespace-pre-wrap break-words max-h-[260px] overflow-auto;
   }
-  .diff-box {
+  #codeView .diff-box {
     @apply mt-2 rounded-[10px] overflow-hidden border border-line font-mono text-[12.5px] leading-relaxed;
   }
-  .diff-line { @apply px-2.5 py-px whitespace-pre-wrap break-words; }
-  .diff-add { @apply bg-[rgba(118,185,0,.18)] text-[#b7e26b]; }
-  .diff-del { @apply bg-[rgba(179,38,30,.22)] text-[#ffb4ac]; }
-  .diff-ctx { @apply text-muted; }
+  #codeView .diff-line { @apply px-2.5 py-px whitespace-pre-wrap break-words; }
+  #codeView .diff-add { @apply bg-[rgba(118,185,0,.18)] text-[#b7e26b]; }
+  #codeView .diff-del { @apply bg-[rgba(179,38,30,.22)] text-[#ffb4ac]; }
+  #codeView .diff-ctx { @apply text-muted; }
 
-  .approval-card {
+  #codeView .approval-card {
     @apply border border-brand rounded-[14px] bg-panel px-3.5 py-3 max-w-[840px] w-full mx-auto min-w-0;
   }
-  .approval-title { @apply font-bold text-sm mb-1; }
-  .approval-reason { @apply text-muted text-[12.5px] mb-2; }
-  .approval-actions { @apply flex gap-2 mt-2.5; }
-  .approval-resolved { @apply text-[12.5px] font-bold text-brand; }
-  .approval-resolved.denied { @apply text-[#ff9d97]; }
-  pre.cmd {
+  #codeView .approval-title { @apply font-bold text-sm mb-1; }
+  #codeView .approval-reason { @apply text-muted text-[12.5px] mb-2; }
+  #codeView .approval-actions { @apply flex gap-2 mt-2.5; }
+  #codeView .approval-resolved { @apply text-[12.5px] font-bold text-brand; }
+  #codeView .approval-resolved.denied { @apply text-[#ff9d97]; }
+  #codeView pre.cmd {
     @apply m-0 bg-[#0b0e10] text-[#e8f5d8] rounded-[10px] px-3 py-2.5 overflow-x-auto text-[13px] whitespace-pre-wrap break-words;
   }
 
-  .question-text { @apply text-sm mt-1.5 mb-2.5 whitespace-pre-wrap; }
-  .question-options { @apply flex flex-wrap gap-2 mb-2.5; }
-  .question-opt {
+  #codeView .question-text { @apply text-sm mt-1.5 mb-2.5 whitespace-pre-wrap; }
+  #codeView .question-options { @apply flex flex-wrap gap-2 mb-2.5; }
+  #codeView .question-opt {
     @apply px-3 py-2 rounded-full border border-line bg-panel2 text-ink font-[inherit] text-[13px] cursor-pointer;
   }
-  .question-opt:hover { @apply border-brand; }
-  .question-row { @apply flex gap-2; }
-  .question-input {
+  #codeView .question-opt:hover { @apply border-brand; }
+  #codeView .question-row { @apply flex gap-2; }
+  #codeView .question-input {
     @apply flex-1 px-[11px] py-[9px] rounded-[10px] border border-line bg-panel2 text-ink font-[inherit] text-[13.5px] min-w-0;
   }
-  .mp-wrap { @apply relative min-w-[220px]; }
-  .mp-btn {
+  #codeView .mp-wrap { @apply relative min-w-[220px]; }
+  #codeView .mp-btn {
     @apply flex items-center justify-between gap-2 w-full px-[11px] py-[9px] rounded-[10px] border border-line bg-panel2 text-ink font-[inherit] text-[13.5px] cursor-pointer;
   }
-  .mp-panel {
+  #codeView .mp-panel {
     @apply absolute right-0 w-[330px] max-w-[82vw] bg-panel border border-line rounded-[14px] p-1.5 z-[70];
     top: calc(100% + 6px);
     box-shadow: 0 14px 40px rgba(0,0,0,.35);
   }
-  .mp-search {
+  #codeView .mp-search {
     @apply w-full px-[11px] py-[9px] rounded-[10px] border border-line bg-panel2 text-ink font-[inherit] text-[13.5px] mb-1.5;
   }
-  .mp-list { @apply max-h-[300px] overflow-auto; }
-  .mp-section { @apply text-[11px] tracking-wide uppercase text-muted px-2.5 pt-2 pb-1; letter-spacing: .04em; }
-  .mp-item {
+  #codeView .mp-list { @apply max-h-[300px] overflow-auto; }
+  #codeView .mp-section { @apply text-[11px] tracking-wide uppercase text-muted px-2.5 pt-2 pb-1; letter-spacing: .04em; }
+  #codeView .mp-item {
     @apply flex items-center gap-2 w-full px-2.5 py-[9px] border-0 rounded-[9px] bg-transparent text-ink font-[inherit] text-[13px] text-left cursor-pointer;
   }
-  .mp-item:hover { @apply bg-panel2; }
-  .mp-item .mp-check { @apply text-brand basis-4 text-center flex-none; }
-  .mp-item .mp-name { @apply flex-1 whitespace-nowrap overflow-hidden text-ellipsis; }
-  .mp-fav { @apply border-0 bg-transparent text-muted text-[15px] cursor-pointer px-1 py-0.5 leading-none; }
-  .mp-fav.on { @apply text-[#f5b301]; }
-  .mp-empty { @apply p-3 text-muted text-[13px] text-center; }
+  #codeView .mp-item:hover { @apply bg-panel2; }
+  #codeView .mp-item .mp-check { @apply text-brand basis-4 text-center flex-none; }
+  #codeView .mp-item .mp-name { @apply flex-1 whitespace-nowrap overflow-hidden text-ellipsis; }
+  #codeView .mp-fav { @apply border-0 bg-transparent text-muted text-[15px] cursor-pointer px-1 py-0.5 leading-none; }
+  #codeView .mp-fav.on { @apply text-[#f5b301]; }
+  #codeView .mp-empty { @apply p-3 text-muted text-[13px] text-center; }
 
-  .command-palette {
+  #codeView .command-palette {
     @apply max-w-[840px] w-full mx-auto mb-2 bg-panel border border-line rounded-2xl p-1.5 max-h-[300px] overflow-auto;
   }
-  .command-item {
+  #codeView .command-item {
     @apply flex gap-2.5 items-baseline w-full px-3 py-2.5 border-0 rounded-[10px] bg-transparent text-ink font-[inherit] text-sm text-left cursor-pointer;
   }
-  .command-item.active { @apply bg-panel2; }
-  .command-item .cmd-name { @apply font-bold text-brand font-mono flex-none; }
-  .command-item .cmd-desc { @apply text-muted text-[12.5px] whitespace-nowrap overflow-hidden text-ellipsis; }
-  .command-empty { @apply p-3 text-muted text-[13px] text-center; }
+  #codeView .command-item.active { @apply bg-panel2; }
+  #codeView .command-item .cmd-name { @apply font-bold text-brand font-mono flex-none; }
+  #codeView .command-item .cmd-desc { @apply text-muted text-[12.5px] whitespace-nowrap overflow-hidden text-ellipsis; }
+  #codeView .command-empty { @apply p-3 text-muted text-[13px] text-center; }
 
-  .composer-box {
+  #codeView .composer-box {
     @apply max-w-[840px] w-full mx-auto bg-panel border border-line rounded-[20px] px-2.5 py-2 flex flex-col gap-1;
   }
-  .composer-box:focus-within { @apply border-brand; }
-  #taskInput {
+  #codeView .composer-box:focus-within { @apply border-brand; }
+  #codeView #taskInput {
     @apply resize-none max-h-40 px-2 pt-2 pb-0.5 w-full border-0 bg-transparent text-ink font-[inherit] text-[15px] leading-normal outline-none;
   }
-  .composer-toolbar { @apply flex items-center gap-2; }
-  .composer-hint { @apply text-muted text-xs whitespace-nowrap overflow-hidden text-ellipsis; }
-  .composer-spacer { @apply flex-1; }
-  .composer-note { @apply text-center text-muted text-xs mt-2 mb-1; }
-  .typing { @apply inline-flex gap-[5px] px-0.5 py-1.5; }
-  .typing i { @apply w-2 h-2 rounded-full bg-muted; animation: blink 1.2s infinite; }
-  .typing i:nth-child(2) { animation-delay: .2s; }
-  .typing i:nth-child(3) { animation-delay: .4s; }
+  #codeView .composer-toolbar { @apply flex items-center gap-2; }
+  #codeView .composer-hint { @apply text-muted text-xs whitespace-nowrap overflow-hidden text-ellipsis; }
+  #codeView .composer-spacer { @apply flex-1; }
+  #codeView .composer-note { @apply text-center text-muted text-xs mt-2 mb-1; }
+  #codeView .typing { @apply inline-flex gap-[5px] px-0.5 py-1.5; }
+  #codeView .typing i { @apply w-2 h-2 rounded-full bg-muted; animation: blink 1.2s infinite; }
+  #codeView .typing i:nth-child(2) { animation-delay: .2s; }
+  #codeView .typing i:nth-child(3) { animation-delay: .4s; }
   @keyframes blink { 0%,80%,100% { opacity: .25; } 40% { opacity: 1; } }
-  .empty-hint { @apply text-muted text-center px-4 py-9 text-sm leading-relaxed; }
+  #codeView .empty-hint { @apply text-muted text-center px-4 py-9 text-sm leading-relaxed; }
 
   @media (max-width: 760px) {
-    .layout { grid-template-columns: 1fr; }
-    #workbenchView.sessions-closed .sessions-pane { @apply flex; transform: translateX(-105%); }
-    .sessions-pane {
+    #codeView .layout { grid-template-columns: 1fr; }
+    #codeView #workbenchView.sessions-closed .sessions-pane { @apply flex; transform: translateX(-105%); }
+    #codeView .sessions-pane {
       @apply fixed top-0 left-0 h-dvh w-[min(300px,85vw)] z-[80] bg-appbg p-4 overflow-y-auto;
       transform: translateX(-105%);
       transition: transform .25s ease;
       box-shadow: 8px 0 32px rgba(0,0,0,.45);
     }
-    #workbenchView.sessions-open .sessions-pane { transform: translateX(0); }
-    .sessions-backdrop { @apply fixed inset-0 z-[79] bg-black/45 hidden; }
-    #workbenchView.sessions-open .sessions-backdrop { @apply block; }
-    .session-list { @apply max-h-none; }
-    .composer-hint { @apply hidden; }
-    .topbar-title span { @apply hidden; }
+    #codeView #workbenchView.sessions-open .sessions-pane { transform: translateX(0); }
+    #codeView .sessions-backdrop { @apply fixed inset-0 z-[79] bg-black/45 hidden; }
+    #codeView #workbenchView.sessions-open .sessions-backdrop { @apply block; }
+    #codeView .session-list { @apply max-h-none; }
+    #codeView .composer-hint { @apply hidden; }
+    #codeView .topbar-title span { @apply hidden; }
   }
 }

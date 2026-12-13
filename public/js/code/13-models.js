@@ -123,7 +123,7 @@ async function loadModels() {
     });
     modelSelect.value = savedModel === "auto" ? "auto"
       : (savedModel && ids.includes(savedModel) ? savedModel : "auto");
-    saveSettings();
+    codeSaveSettings();
     updateModelPickerLabel();
   } catch (e) {
     modelSelect.innerHTML = "";
@@ -131,6 +131,6 @@ async function loadModels() {
     opt.value = "";
     opt.textContent = "Không tải được danh sách model";
     modelSelect.appendChild(opt);
-    setStatus("Không tải được danh sách model. Vui lòng tải lại trang.");
+    setCodeStatus("Không tải được danh sách model. Vui lòng tải lại trang.");
   }
 }

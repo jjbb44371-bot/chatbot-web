@@ -19,14 +19,14 @@ function storeUser(user) {
 
 function clearAuth() {
   token = "";
-  currentUser = null;
+  codeCurrentUser = null;
   try {
     localStorage.removeItem("nvchat_authToken");
     localStorage.removeItem("nvchat_currentUser");
   } catch (e) {}
 }
 
-function setStatus(text) {
+function setCodeStatus(text) {
   if (statusText) statusText.textContent = text;
 }
 
@@ -34,7 +34,7 @@ function scrollTimeline() {
   timeline.scrollTop = timeline.scrollHeight;
 }
 
-function escapeHtml(s) {
+function codeEscapeHtml(s) {
   return String(s)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")

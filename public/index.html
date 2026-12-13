@@ -6,10 +6,32 @@
 <title>Chatbot AI — NVIDIA NIM</title>
 <meta name="description" content="Chatbot AI full-stack: tin nhắn đi từ trình duyệt qua máy chủ Node.js rồi mới tới model NVIDIA — API key chỉ nằm phía máy chủ.">
 <link rel="stylesheet" href="tailwind-chat.css">
+<link rel="stylesheet" href="tailwind-code.css">
+<style>
+  body { padding-top: 48px; }
+  .app { height: calc(100dvh - 48px); }
+  .view-switch-wrap { position: fixed; top: 0; left: 0; right: 0; height: 48px; display: flex; align-items: center; justify-content: center; background: var(--panel); border-bottom: 1px solid var(--border); z-index: 120; }
+  .view-switch { position: relative; display: grid; grid-template-columns: 1fr 1fr; width: min(300px, 86vw); background: var(--panel2); border: 1px solid var(--border); border-radius: 999px; padding: 3px; touch-action: pan-y; user-select: none; }
+  .view-switch-knob { position: absolute; top: 3px; left: 3px; width: calc(50% - 3px); height: calc(100% - 6px); background: var(--green); border-radius: 999px; transition: transform .25s ease; }
+  .view-switch-btn { position: relative; z-index: 1; border: 0; background: transparent; color: var(--text); font: inherit; font-weight: 600; font-size: 14px; padding: 6px 0; cursor: pointer; border-radius: 999px; }
+  .view-switch-btn.is-active { color: #fff; }
+  #codeView { height: calc(100dvh - 48px); overflow-y: auto; overflow-x: hidden; }
+  #codeView[hidden] { display: none !important; }
+</style>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%2376B900'/><text x='50' y='68' font-size='52' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'>AI</text></svg>">
 </head>
 <body>
-<div class="app">
+<!-- Thanh gạt Chat/Code dùng chung toàn trang: gạt sang Code là vào
+     giao diện coding agent ngay trong trang này (không tải lại trang,
+     phiên chat/code đang chạy không bị gián đoạn). -->
+<div class="view-switch-wrap">
+  <div class="view-switch" id="viewSwitch" role="tablist" aria-label="Chuyển giữa Chat và Code">
+    <span class="view-switch-knob" id="viewKnob" aria-hidden="true"></span>
+    <button type="button" id="viewChatBtn" class="view-switch-btn is-active" role="tab" aria-selected="true">💬 Chat</button>
+    <button type="button" id="viewCodeBtn" class="view-switch-btn" role="tab" aria-selected="false">&lt;/&gt; Code</button>
+  </div>
+</div>
+<div class="app" id="chatAppRoot">
   <!-- Sidebar cài đặt -->
   <aside id="sidebar" class="sidebar">
     <div class="brand">
@@ -42,7 +64,7 @@
       <button id="exportBtn" class="btn btn-ghost" type="button">Xuất .txt</button>
     </div>
 
-    <a id="codeEntryBtn" class="btn btn-ghost btn-sm code-entry" href="/code.html">Code — Coding Agent</a>
+    <a id="codeEntryBtn" class="btn btn-ghost btn-sm code-entry" href="#code">Code — Coding Agent</a>
 
     <div class="field">
       <span>Đoạn chat đã lưu trên server</span>
@@ -113,6 +135,146 @@
   </main>
 </div>
 
+<section id="codeView" hidden>
+<header class="topbar">
+  <a id="backToChat" class="btn btn-ghost btn-sm" href="/">← Chatbot</a>
+  <div class="topbar-title">
+    <strong>Coding Agent</strong>
+    <span id="codeStatusText">Đang kết nối…</span>
+  </div>
+  <span id="codeUserChip" class="user-chip" style="display:none"></span>
+  <button id="codeLogoutBtn" class="btn btn-ghost btn-sm" type="button" style="display:none">Đăng xuất</button>
+</header>
+
+<!-- Đăng nhập dùng chung tài khoản với chatbot -->
+<section id="loginView" class="login-wrap">
+  <form id="loginForm" class="login-card">
+    <h2>Đăng nhập để dùng Coding Agent</h2>
+    <p class="login-sub">Dùng chung tên đăng nhập và mật khẩu với chatbot. Phiên làm việc và lịch sử sẽ được lưu riêng theo tài khoản của bạn.</p>
+    <label class="field">
+      <span>Tên đăng nhập</span>
+      <input type="text" id="loginUsername" autocomplete="username" placeholder="3–32 ký tự: chữ, số, dấu . _ -" spellcheck="false">
+    </label>
+    <label class="field">
+      <span>Mật khẩu</span>
+      <input type="password" id="loginPassword" autocomplete="current-password" placeholder="Tối thiểu 8 ký tự">
+    </label>
+    <p id="loginError" class="auth-error" style="display:none"></p>
+    <button id="loginSubmit" class="btn btn-primary login-submit" type="submit">Đăng nhập</button>
+    <p class="login-note">Chưa có tài khoản? Đăng ký ở trang <a id="chatLinkForRegister" href="http://127.0.0.1:8080/" target="_blank" rel="noopener">chatbot</a> (mục Đăng nhập → Đăng ký) rồi quay lại đây.</p>
+  </form>
+</section>
+
+<!-- Bàn làm việc -->
+<section id="workbenchView" style="display:none">
+  <div class="controls card">
+    <label class="field grow">
+      <span>Thư mục workspace</span>
+      <input type="text" id="workspaceInput" value="workspace/sample-app" spellcheck="false">
+    </label>
+    <label class="field">
+      <span>Chế độ làm việc</span>
+      <select id="profileSelect">
+        <option value="build">Build — sửa code</option>
+        <option value="plan">Plan — chỉ phân tích</option>
+        <option value="explore">Explore — chỉ tìm/đọc</option>
+      </select>
+    </label>
+    <label class="field">
+      <span>Quyền hạn</span>
+      <select id="modeSelect">
+        <option value="ask">Hỏi trước</option>
+        <option value="auto">Tự động có chặn</option>
+        <option value="accept">Chấp nhận tất cả</option>
+      </select>
+    </label>
+    <label class="field">
+      <span>Model</span>
+      <div class="mp-wrap" id="modelPickerWrap">
+        <button type="button" id="codeModelPickerBtn" class="mp-btn"><span id="codeModelPickerLabel">Đang tải model…</span><span class="mp-caret">▾</span></button>
+        <div id="modelPickerPanel" class="mp-panel" style="display:none">
+          <input id="modelSearch" class="mp-search" type="text" placeholder="Tìm model…" autocomplete="off">
+          <div id="modelPickerList" class="mp-list"></div>
+        </div>
+      </div>
+      <select id="codeModelSelect" style="display:none"></select>
+    </label>
+  </div>
+  <p id="modeWarning" class="mode-warning" style="display:none">⚠ Chế độ “Chấp nhận tất cả”: agent tự sửa file và chạy lệnh mà không hỏi. Chỉ dùng trong thư mục bạn tin tưởng.</p>
+
+  <div class="layout">
+    <div id="sessionsBackdrop" class="sessions-backdrop"></div>
+    <aside class="sessions-pane">
+      <button id="newSessionBtn" class="btn btn-primary btn-sm" type="button">＋ Phiên làm việc mới</button>
+      <div id="codeSessionList" class="session-list"></div>
+    </aside>
+
+    <main class="chat-pane">
+      <div class="chat-head">
+        <button id="sessionsToggleBtn" class="btn btn-ghost btn-sm" type="button" aria-expanded="true">☰ Phiên làm việc</button>
+        <button id="openBrowserPanelBtn" class="btn btn-ghost btn-sm" type="button">🌐 Trình duyệt</button>
+        <span id="currentSessionLabel" class="s-meta"></span>
+      </div>
+      <div id="fileActivityBar" class="file-activity" style="display:none"><span class="fa-dot"></span><span id="fileActivityText"></span></div>
+      <section id="timeline" class="timeline"></section>
+      <section id="previewPanel" class="preview-panel card" style="display:none">
+        <div class="preview-head">
+          <strong>Xem trước</strong>
+          <span id="previewUrlLabel" class="s-meta"></span>
+          <span class="composer-spacer"></span>
+          <button id="previewPickBtn" class="btn btn-ghost btn-sm" type="button">Chọn phần tử</button>
+          <button id="previewRefreshBtn" class="btn btn-ghost btn-sm" type="button">Tải lại</button>
+          <a id="previewOpenBtn" class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="#">Mở tab mới</a>
+          <button id="previewCloseBtn" class="btn btn-ghost btn-sm" type="button">Đóng</button>
+        </div>
+        <iframe id="previewFrame" class="preview-frame" title="Xem trước ứng dụng" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"></iframe>
+        <div id="previewCommentBar" class="preview-comment" style="display:none">
+          <span id="previewPickedChip" class="preview-chip"></span>
+          <input id="previewCommentInput" type="text" placeholder="Bình luận cho phần tử này…">
+          <button id="previewSendBtn" class="btn btn-primary btn-sm" type="button">Gửi cho agent</button>
+          <button id="previewCancelPickBtn" class="btn btn-ghost btn-sm" type="button">Huỷ</button>
+        </div>
+      </section>
+      <section id="browserPanel" class="preview-panel card" style="display:none">
+        <div class="preview-head">
+          <strong>Trình duyệt của Agent</strong>
+          <span id="browserStatus" class="s-meta">Chưa có trang nào đang mở</span>
+          <span class="composer-spacer"></span>
+          <button id="browserRefreshBtn" class="btn btn-ghost btn-sm" type="button">Làm mới</button>
+          <button id="browserTakeBtn" class="btn btn-primary btn-sm" type="button">🙋 Tôi điều khiển</button>
+          <button id="browserReleaseBtn" class="btn btn-ghost btn-sm" type="button" style="display:none">Trả quyền cho Agent</button>
+          <button id="browserClosePanelBtn" class="btn btn-ghost btn-sm" type="button">Đóng</button>
+        </div>
+        <div id="browserMeta" class="browser-meta"></div>
+        <img id="browserShot" class="browser-shot" alt="Ảnh trực tiếp trang web Agent đang điều khiển" style="display:none">
+        <div id="browserUnsupported" class="browser-meta" style="display:none">Nhân trình duyệt này không có ảnh trực tiếp — bên dưới là cấu trúc trang (snapshot) hiện tại.</div>
+        <pre id="browserSnapshotText" class="browser-snapshot" style="display:none"></pre>
+        <div class="preview-comment">
+          <input id="browserTypeInput" type="text" placeholder="Khi bạn đang điều khiển: gõ chữ rồi Enter để gửi vào trang (kể cả mật khẩu/OTP)…">
+          <button id="browserTypeSendBtn" class="btn btn-primary btn-sm" type="button">Gửi chữ</button>
+          <button id="browserEnterBtn" class="btn btn-ghost btn-sm" type="button">↵ Enter</button>
+          <button id="browserScrollBtn" class="btn btn-ghost btn-sm" type="button">Cuộn xuống</button>
+        </div>
+        <div class="browser-meta">Bấm vào ảnh để nhấp chuột tại vị trí đó. Khi bạn giữ quyền điều khiển, Agent sẽ dừng thao tác trên trang này cho đến khi bạn bấm "Trả quyền cho Agent".</div>
+      </section>
+      <div id="filePalette" class="command-palette" style="display:none"></div>
+      <div id="commandPalette" class="command-palette" style="display:none"></div>
+      <form id="composerForm" class="composer-box">
+        <textarea id="taskInput" rows="2" placeholder="Mô tả nhiệm vụ lập trình… (Enter để gửi, Shift+Enter để xuống dòng)"></textarea>
+        <div class="composer-toolbar">
+          <span class="composer-hint">Agent sẽ đọc code, sửa theo diff được duyệt và tự chạy kiểm tra</span>
+          <button id="openCommandsBtn" type="button" class="btn btn-ghost btn-sm">Lệnh /</button>
+        <span class="composer-spacer"></span>
+          <button id="codeStopBtn" class="btn btn-danger" type="button" style="display:none">Dừng</button>
+          <button id="codeSendBtn" class="btn btn-primary" type="submit">Gửi ➤</button>
+        </div>
+      </form>
+      <p class="composer-note">Trí tuệ nhân tạo có thể sai, vui lòng kiểm tra lại.</p>
+    </main>
+  </div>
+</section>
+</section>
+
 <div id="authModal" class="auth-modal" style="display:none">
   <div class="auth-card" role="dialog" aria-modal="true" aria-label="Đăng nhập hoặc đăng ký">
     <button id="authClose" class="icon-btn auth-close" type="button" aria-label="Đóng">×</button>
@@ -139,5 +301,25 @@
 
 <div id="overlay" class="overlay"></div>
 <script src="app.js"></script>
+<script src="view-toggle.js"></script>
+<script src="js/code/01-core.js"></script>
+<script src="js/code/02-utils.js"></script>
+<script src="js/code/03-views.js"></script>
+<script src="js/code/04-settings.js"></script>
+<script src="js/code/05-auth.js"></script>
+<script src="js/code/06-markdown.js"></script>
+<script src="js/code/07-bubbles.js"></script>
+<script src="js/code/08-toolcards.js"></script>
+<script src="js/code/09-approvals.js"></script>
+<script src="js/code/10-sessions.js"></script>
+<script src="js/code/11-session-search.js"></script>
+<script src="js/code/12-preview.js"></script>
+<script src="js/code/13-models.js"></script>
+<script src="js/code/14-stream-question.js"></script>
+<script src="js/code/15-jobs.js"></script>
+<script src="js/code/16-slash-commands.js"></script>
+<script src="js/code/17-file-attach.js"></script>
+<script src="js/code/18-startup.js"></script>
+<script src="js/code/19-browser-panel.js"></script>
 </body>
 </html>

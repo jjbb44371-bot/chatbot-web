@@ -11,8 +11,10 @@
 - A full-stack AI chatbot lives in the `chatbot-web/` directory, together
   with its coding agent: the coding agent's core lives in the separate
   `coding-agent/` folder (agent loop/tools/security/services + its own
-  `data/coding.db`) but runs **inside this single server process** —
-  page `/code.html`, API `/api/coding/*`, shared account login. There is
+  `data/coding.db`) but runs **inside this single server process** — one
+  unified page at `/` with a Chat/Code mode switch pinned at the top (both
+  views in one document; `/code.html` is only a redirect stub to `/#code`),
+  API `/api/coding/*`, shared account login. There is
   no second server or port to run for it; do not add one.
 - Stack: **Node.js ≥ 22** with ES modules (`"type": "module"` in
   `package.json`; the legacy core code uses `import`/`export` with explicit
@@ -315,8 +317,11 @@ Aim for a clean, familiar ChatGPT-like feel. No filler text.
 
 - **Scope:** the coding agent lives in its own folder `chatbot-web/coding-agent/`
   (its own source and its own database under `data/`), but runs inside the
-  chatbot server process on port 8080 (the `/code.html` page is served from
-  `public/`; the Nest server in `src/main.ts` loads the coding-agent core
+  chatbot server process on port 8080 (the Code view lives in the unified
+  page at `/` — `#codeView` section in `public/index.html`, toggled by
+  `public/view-toggle.js`; its styles are scoped under `#codeView` in
+  `tailwind-code.input.css` and colliding globals/IDs on the code side are
+  prefixed — `codeEl(`, `codeSessionList`, `setCodeStatus`, etc.; the Nest server in `src/main.ts` loads the coding-agent core
   and mounts the `/api/coding/*` routes via `CodingModule`). It is entered from the **Code** item in the
   chatbot settings and shares the **same account** as the chatbot (same
   origin, so the login session in localStorage is shared; the single server

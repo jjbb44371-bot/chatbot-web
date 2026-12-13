@@ -235,7 +235,7 @@
   }
 }
 @layer base {
-  :root {
+  #codeView {
     --green: #76B900;
     --green-dark: #5a8f00;
     --bg: #0e1113;
@@ -247,21 +247,21 @@
     --user-bg: #2f4708;
     --radius: 16px;
   }
-  html, body {
+  #codeView html, body {
     height: 100%;
   }
-  body {
+  #codeView {
     margin: 0;
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", Arial, sans-serif;
     background: var(--bg);
     color: var(--text);
   }
-  a {
+  #codeView a {
     color: var(--green);
   }
 }
 @layer components {
-  .btn {
+  #codeView .btn {
     display: inline-block;
     cursor: pointer;
     border-radius: calc(infinity * 1px);
@@ -279,32 +279,32 @@
     color: var(--text);
     text-decoration-line: none;
   }
-  .btn:hover {
+  #codeView .btn:hover {
     filter: brightness(1.15);
   }
-  .btn-primary {
+  #codeView .btn-primary {
     border-color: var(--green);
     background-color: var(--green);
     color: var(--color-white);
   }
-  .btn-primary:hover {
+  #codeView .btn-primary:hover {
     background-color: var(--green-dark);
   }
-  .btn-danger {
+  #codeView .btn-danger {
     border-color: #b3261e;
     background-color: #b3261e;
     color: var(--color-white);
   }
-  .btn-sm {
+  #codeView .btn-sm {
     padding-inline: calc(var(--spacing) * 3);
     padding-block: 7px;
     font-size: 13px;
   }
-  .btn:disabled {
+  #codeView .btn:disabled {
     cursor: not-allowed;
     opacity: 45%;
   }
-  .icon-btn {
+  #codeView .icon-btn {
     height: calc(var(--spacing) * 10);
     width: calc(var(--spacing) * 10);
     flex: none;
@@ -318,7 +318,7 @@
     line-height: var(--tw-leading, var(--text-lg--line-height));
     color: var(--text);
   }
-  .topbar {
+  #codeView .topbar {
     display: flex;
     align-items: center;
     gap: calc(var(--spacing) * 3);
@@ -329,21 +329,21 @@
     padding-inline: calc(var(--spacing) * 4);
     padding-block: calc(var(--spacing) * 2.5);
   }
-  .topbar-title {
+  #codeView .topbar-title {
     min-width: 0px;
     flex: 1;
   }
-  .topbar-title strong {
+  #codeView .topbar-title strong {
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .topbar-title span {
+  #codeView .topbar-title span {
     font-size: 13px;
     color: var(--muted);
   }
-  .user-chip {
+  #codeView .user-chip {
     max-width: calc(var(--spacing) * 40);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -353,18 +353,18 @@
     font-weight: var(--font-weight-bold);
     color: var(--green);
   }
-  .field {
+  #codeView .field {
     display: flex;
     flex-direction: column;
     gap: calc(var(--spacing) * 1.5);
     font-size: var(--text-sm);
     line-height: var(--tw-leading, var(--text-sm--line-height));
   }
-  .field > span {
+  #codeView .field > span {
     --tw-font-weight: var(--font-weight-semibold);
     font-weight: var(--font-weight-semibold);
   }
-  .field input[type="text"], .field input[type="password"], .field select, .field textarea {
+  #codeView .field input[type="text"], .field input[type="password"], .field select, .field textarea {
     width: 100%;
     border-radius: 10px;
     border-style: var(--tw-border-style);
@@ -380,26 +380,26 @@
     --tw-outline-style: none;
     outline-style: none;
   }
-  .field textarea {
+  #codeView .field textarea {
     resize: vertical;
     --tw-leading: var(--leading-normal);
     line-height: var(--leading-normal);
   }
-  .field input:focus, .field select:focus, .field textarea:focus {
+  #codeView .field input:focus, .field select:focus, .field textarea:focus {
     border-color: var(--green);
   }
-  .field.grow {
+  #codeView .field.grow {
     min-width: 180px;
     flex: 1;
   }
-  .login-wrap {
+  #codeView .login-wrap {
     display: grid;
     place-items: center;
     padding: calc(var(--spacing) * 5);
     min-height: calc(100dvh - 61px);
     padding: 20px 16px;
   }
-  .login-card {
+  #codeView .login-card {
     display: flex;
     width: 100%;
     max-width: calc(var(--spacing) * 100);
@@ -413,28 +413,28 @@
     padding-inline: 22px;
     padding-block: 26px;
   }
-  .login-card h2 {
+  #codeView .login-card h2 {
     margin: 0px;
     font-size: 22px;
   }
-  .login-sub {
+  #codeView .login-sub {
     margin: 0px;
     font-size: 13px;
     --tw-leading: var(--leading-relaxed);
     line-height: var(--leading-relaxed);
     color: var(--muted);
   }
-  .login-submit {
+  #codeView .login-submit {
     width: 100%;
   }
-  .login-note {
+  #codeView .login-note {
     margin: 0px;
     font-size: 12.5px;
     --tw-leading: var(--leading-relaxed);
     line-height: var(--leading-relaxed);
     color: var(--muted);
   }
-  .auth-error {
+  #codeView .auth-error {
     margin: 0px;
     border-radius: 10px;
     border-style: var(--tw-border-style);
@@ -448,7 +448,7 @@
     color: #ff9d97;
     background: rgba(179,38,30,.15);
   }
-  .controls {
+  #codeView .controls {
     margin-inline: calc(var(--spacing) * 4);
     margin-top: calc(var(--spacing) * 3.5);
     display: flex;
@@ -458,14 +458,14 @@
     padding-inline: calc(var(--spacing) * 4);
     padding-block: calc(var(--spacing) * 3.5);
   }
-  .card {
+  #codeView .card {
     border-style: var(--tw-border-style);
     border-width: 1px;
     border-color: var(--border);
     background-color: var(--panel);
     border-radius: var(--radius);
   }
-  .mode-warning {
+  #codeView .mode-warning {
     margin-inline: calc(var(--spacing) * 4);
     margin-top: calc(var(--spacing) * 2.5);
     border-radius: var(--radius-xl);
@@ -480,7 +480,7 @@
     color: #ffb4ac;
     background: rgba(179,38,30,.18);
   }
-  .layout {
+  #codeView .layout {
     display: grid;
     align-items: flex-start;
     gap: calc(var(--spacing) * 3.5);
@@ -489,31 +489,31 @@
     padding-bottom: calc(var(--spacing) * 4);
     grid-template-columns: 250px 1fr;
   }
-  #workbenchView.sessions-closed .layout {
+  #codeView #workbenchView.sessions-closed .layout {
     grid-template-columns: 1fr;
   }
-  #workbenchView.sessions-closed .sessions-pane {
+  #codeView #workbenchView.sessions-closed .sessions-pane {
     display: none;
   }
-  .sessions-backdrop {
+  #codeView .sessions-backdrop {
     display: none;
   }
-  .sessions-pane {
+  #codeView .sessions-pane {
     display: flex;
     flex-direction: column;
     gap: calc(var(--spacing) * 2.5);
   }
-  .chat-head {
+  #codeView .chat-head {
     display: flex;
     align-items: center;
     gap: calc(var(--spacing) * 2.5);
     padding-bottom: calc(var(--spacing) * 2);
   }
-  .chat-head .s-meta {
+  #codeView .chat-head .s-meta {
     min-width: 0px;
     flex: 1;
   }
-  .file-activity {
+  #codeView .file-activity {
     margin-bottom: calc(var(--spacing) * 2);
     display: flex;
     align-items: center;
@@ -528,7 +528,7 @@
     font-size: 12.5px;
     color: var(--muted);
   }
-  .fa-dot {
+  #codeView .fa-dot {
     height: calc(var(--spacing) * 2);
     width: calc(var(--spacing) * 2);
     flex: none;
@@ -536,11 +536,11 @@
     background-color: var(--green);
     animation: blink 1.1s infinite;
   }
-  .preview-panel {
+  #codeView .preview-panel {
     margin-bottom: calc(var(--spacing) * 2.5);
     overflow: hidden;
   }
-  .preview-head {
+  #codeView .preview-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -552,15 +552,15 @@
     padding-block: calc(var(--spacing) * 2);
     font-size: 13px;
   }
-  .preview-head .s-meta {
+  #codeView .preview-head .s-meta {
     min-width: 0px;
     flex: 1;
   }
-  .preview-pick-on {
+  #codeView .preview-pick-on {
     background-color: var(--green) !important;
     color: var(--color-white) !important;
   }
-  .preview-frame {
+  #codeView .preview-frame {
     display: block;
     width: 100%;
     border-style: var(--tw-border-style);
@@ -568,7 +568,7 @@
     background-color: var(--color-white);
     height: 46vh;
   }
-  .browser-shot {
+  #codeView .browser-shot {
     display: block;
     width: 100%;
     cursor: pointer;
@@ -576,13 +576,13 @@
     max-height: 52vh;
     object-fit: contain;
   }
-  .browser-meta {
+  #codeView .browser-meta {
     padding-inline: calc(var(--spacing) * 2.5);
     padding-block: calc(var(--spacing) * 1.5);
     font-size: 12px;
     color: var(--muted);
   }
-  .browser-snapshot {
+  #codeView .browser-snapshot {
     margin: 0px;
     border-top-style: var(--tw-border-style);
     border-top-width: 1px;
@@ -595,7 +595,7 @@
     max-height: 30vh;
     overflow: auto;
   }
-  .preview-comment {
+  #codeView .preview-comment {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -606,7 +606,7 @@
     padding-inline: calc(var(--spacing) * 2.5);
     padding-block: calc(var(--spacing) * 2);
   }
-  .preview-chip {
+  #codeView .preview-chip {
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -622,7 +622,7 @@
     font-size: var(--text-xs);
     line-height: var(--tw-leading, var(--text-xs--line-height));
   }
-  .preview-comment input {
+  #codeView .preview-comment input {
     min-width: calc(var(--spacing) * 40);
     flex: 1;
     border-radius: 10px;
@@ -636,14 +636,14 @@
     font-size: 13px;
     color: var(--text);
   }
-  .session-list {
+  #codeView .session-list {
     display: flex;
     max-height: 60vh;
     flex-direction: column;
     gap: calc(var(--spacing) * 1.5);
     overflow: auto;
   }
-  .session-item {
+  #codeView .session-item {
     display: flex;
     width: 100%;
     cursor: pointer;
@@ -660,18 +660,18 @@
     font-family: inherit;
     color: var(--text);
   }
-  .session-item:hover {
+  #codeView .session-item:hover {
     border-color: var(--green);
   }
-  .session-item.active {
+  #codeView .session-item.active {
     border-color: var(--green);
     background-color: var(--user-bg);
   }
-  .session-item .s-main {
+  #codeView .session-item .s-main {
     min-width: 0px;
     flex: 1;
   }
-  .s-title {
+  #codeView .s-title {
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -680,7 +680,7 @@
     --tw-font-weight: var(--font-weight-semibold);
     font-weight: var(--font-weight-semibold);
   }
-  .s-meta {
+  #codeView .s-meta {
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -688,7 +688,7 @@
     font-size: 11.5px;
     color: var(--muted);
   }
-  .session-del {
+  #codeView .session-del {
     flex: none;
     cursor: pointer;
     border-style: var(--tw-border-style);
@@ -698,15 +698,15 @@
     font-size: 15px;
     color: var(--muted);
   }
-  .session-del:hover {
+  #codeView .session-del:hover {
     color: #e5534b;
   }
-  .chat-pane {
+  #codeView .chat-pane {
     display: flex;
     min-width: 0px;
     flex-direction: column;
   }
-  .timeline {
+  #codeView .timeline {
     display: flex;
     flex-direction: column;
     gap: calc(var(--spacing) * 3);
@@ -718,7 +718,7 @@
     min-height: 300px;
     max-height: 62vh;
   }
-  .msg-row {
+  #codeView .msg-row {
     margin-inline: auto;
     display: flex;
     width: 100%;
@@ -726,13 +726,13 @@
     min-width: 0px;
     gap: calc(var(--spacing) * 2.5);
   }
-  .msg-row.user {
+  #codeView .msg-row.user {
     flex-direction: row-reverse;
   }
-  .msg-row > div {
+  #codeView .msg-row > div {
     min-width: 0px;
   }
-  .avatar {
+  #codeView .avatar {
     display: grid;
     height: 34px;
     width: 34px;
@@ -746,10 +746,10 @@
     font-weight: var(--font-weight-extrabold);
     color: var(--color-white);
   }
-  .msg-row.user .avatar {
+  #codeView .msg-row.user .avatar {
     background-color: #39424a;
   }
-  .bubble {
+  #codeView .bubble {
     min-width: 0px;
     border-style: var(--tw-border-style);
     border-width: 1px;
@@ -764,29 +764,29 @@
     word-break: break-word;
     overflow-wrap: anywhere;
   }
-  .msg-row.user .bubble {
+  #codeView .msg-row.user .bubble {
     border-color: var(--green);
     background-color: var(--user-bg);
   }
-  .bubble p {
+  #codeView .bubble p {
     margin-bottom: calc(var(--spacing) * 2);
   }
-  .bubble p:last-child {
+  #codeView .bubble p:last-child {
     margin-bottom: 0px;
   }
-  .bubble ul, .bubble ol {
+  #codeView .bubble ul, .bubble ol {
     margin-top: var(--spacing);
     margin-bottom: calc(var(--spacing) * 2);
     padding-left: 22px;
   }
-  .bubble code {
+  #codeView .bubble code {
     border-radius: var(--radius-md);
     background-color: rgba(127,127,127,.25);
     padding-inline: calc(var(--spacing) * 1.5);
     padding-block: 1px;
     font-size: .9em;
   }
-  .bubble pre {
+  #codeView .bubble pre {
     max-width: 100%;
     overflow-x: auto;
     border-radius: var(--radius-xl);
@@ -794,20 +794,20 @@
     padding: calc(var(--spacing) * 3);
     color: #e8f5d8;
   }
-  .bubble pre code {
+  #codeView .bubble pre code {
     background-color: transparent;
     padding: 0px;
     color: inherit;
   }
-  .bubble a {
+  #codeView .bubble a {
     color: var(--green);
   }
-  .msg.error .bubble {
+  #codeView .msg.error .bubble {
     border-color: #b3261e;
     background-color: #3a1414;
     color: #ffd9d6;
   }
-  .tool-card {
+  #codeView .tool-card {
     margin-inline: auto;
     width: 100%;
     max-width: 840px;
@@ -820,18 +820,18 @@
     padding-inline: calc(var(--spacing) * 3.5);
     padding-block: calc(var(--spacing) * 2.5);
   }
-  .tool-head {
+  #codeView .tool-head {
     display: flex;
     align-items: center;
     gap: calc(var(--spacing) * 2);
     font-size: 13px;
   }
-  .tool-name {
+  #codeView .tool-name {
     font-family: var(--font-mono);
     --tw-font-weight: var(--font-weight-bold);
     font-weight: var(--font-weight-bold);
   }
-  .tool-status {
+  #codeView .tool-status {
     border-radius: calc(infinity * 1px);
     border-style: var(--tw-border-style);
     border-width: 1px;
@@ -843,25 +843,25 @@
     font-weight: var(--font-weight-bold);
     color: var(--muted);
   }
-  .tool-status.running {
+  #codeView .tool-status.running {
     border-color: var(--green);
     color: var(--green);
   }
-  .tool-status.completed {
+  #codeView .tool-status.completed {
     border-color: #9ccc65;
     color: #9ccc65;
   }
-  .tool-status.error {
+  #codeView .tool-status.error {
     border-color: #b3261e;
     color: #ff9d97;
   }
-  .tool-args {
+  #codeView .tool-args {
     margin-top: 3px;
     font-size: 12.5px;
     word-break: break-all;
     color: var(--muted);
   }
-  .tool-output {
+  #codeView .tool-output {
     margin-top: calc(var(--spacing) * 2);
     max-height: 260px;
     overflow: auto;
@@ -878,7 +878,7 @@
     overflow-wrap: break-word;
     white-space: pre-wrap;
   }
-  .diff-box {
+  #codeView .diff-box {
     margin-top: calc(var(--spacing) * 2);
     overflow: hidden;
     border-radius: 10px;
@@ -890,24 +890,24 @@
     --tw-leading: var(--leading-relaxed);
     line-height: var(--leading-relaxed);
   }
-  .diff-line {
+  #codeView .diff-line {
     padding-inline: calc(var(--spacing) * 2.5);
     padding-block: 1px;
     overflow-wrap: break-word;
     white-space: pre-wrap;
   }
-  .diff-add {
+  #codeView .diff-add {
     background-color: rgba(118,185,0,.18);
     color: #b7e26b;
   }
-  .diff-del {
+  #codeView .diff-del {
     background-color: rgba(179,38,30,.22);
     color: #ffb4ac;
   }
-  .diff-ctx {
+  #codeView .diff-ctx {
     color: var(--muted);
   }
-  .approval-card {
+  #codeView .approval-card {
     margin-inline: auto;
     width: 100%;
     max-width: 840px;
@@ -920,33 +920,33 @@
     padding-inline: calc(var(--spacing) * 3.5);
     padding-block: calc(var(--spacing) * 3);
   }
-  .approval-title {
+  #codeView .approval-title {
     margin-bottom: var(--spacing);
     font-size: var(--text-sm);
     line-height: var(--tw-leading, var(--text-sm--line-height));
     --tw-font-weight: var(--font-weight-bold);
     font-weight: var(--font-weight-bold);
   }
-  .approval-reason {
+  #codeView .approval-reason {
     margin-bottom: calc(var(--spacing) * 2);
     font-size: 12.5px;
     color: var(--muted);
   }
-  .approval-actions {
+  #codeView .approval-actions {
     margin-top: calc(var(--spacing) * 2.5);
     display: flex;
     gap: calc(var(--spacing) * 2);
   }
-  .approval-resolved {
+  #codeView .approval-resolved {
     font-size: 12.5px;
     --tw-font-weight: var(--font-weight-bold);
     font-weight: var(--font-weight-bold);
     color: var(--green);
   }
-  .approval-resolved.denied {
+  #codeView .approval-resolved.denied {
     color: #ff9d97;
   }
-  pre.cmd {
+  #codeView pre.cmd {
     margin: 0px;
     overflow-x: auto;
     border-radius: 10px;
@@ -958,20 +958,20 @@
     white-space: pre-wrap;
     color: #e8f5d8;
   }
-  .question-text {
+  #codeView .question-text {
     margin-top: calc(var(--spacing) * 1.5);
     margin-bottom: calc(var(--spacing) * 2.5);
     font-size: var(--text-sm);
     line-height: var(--tw-leading, var(--text-sm--line-height));
     white-space: pre-wrap;
   }
-  .question-options {
+  #codeView .question-options {
     margin-bottom: calc(var(--spacing) * 2.5);
     display: flex;
     flex-wrap: wrap;
     gap: calc(var(--spacing) * 2);
   }
-  .question-opt {
+  #codeView .question-opt {
     cursor: pointer;
     border-radius: calc(infinity * 1px);
     border-style: var(--tw-border-style);
@@ -984,14 +984,14 @@
     font-size: 13px;
     color: var(--text);
   }
-  .question-opt:hover {
+  #codeView .question-opt:hover {
     border-color: var(--green);
   }
-  .question-row {
+  #codeView .question-row {
     display: flex;
     gap: calc(var(--spacing) * 2);
   }
-  .question-input {
+  #codeView .question-input {
     min-width: 0px;
     flex: 1;
     border-radius: 10px;
@@ -1005,11 +1005,11 @@
     font-size: 13.5px;
     color: var(--text);
   }
-  .mp-wrap {
+  #codeView .mp-wrap {
     position: relative;
     min-width: 220px;
   }
-  .mp-btn {
+  #codeView .mp-btn {
     display: flex;
     width: 100%;
     cursor: pointer;
@@ -1027,7 +1027,7 @@
     font-size: 13.5px;
     color: var(--text);
   }
-  .mp-panel {
+  #codeView .mp-panel {
     position: absolute;
     right: 0px;
     z-index: 70;
@@ -1042,7 +1042,7 @@
     top: calc(100% + 6px);
     box-shadow: 0 14px 40px rgba(0,0,0,.35);
   }
-  .mp-search {
+  #codeView .mp-search {
     margin-bottom: calc(var(--spacing) * 1.5);
     width: 100%;
     border-radius: 10px;
@@ -1056,11 +1056,11 @@
     font-size: 13.5px;
     color: var(--text);
   }
-  .mp-list {
+  #codeView .mp-list {
     max-height: 300px;
     overflow: auto;
   }
-  .mp-section {
+  #codeView .mp-section {
     padding-inline: calc(var(--spacing) * 2.5);
     padding-top: calc(var(--spacing) * 2);
     padding-bottom: var(--spacing);
@@ -1071,7 +1071,7 @@
     text-transform: uppercase;
     letter-spacing: .04em;
   }
-  .mp-item {
+  #codeView .mp-item {
     display: flex;
     width: 100%;
     cursor: pointer;
@@ -1088,22 +1088,22 @@
     font-size: 13px;
     color: var(--text);
   }
-  .mp-item:hover {
+  #codeView .mp-item:hover {
     background-color: var(--panel2);
   }
-  .mp-item .mp-check {
+  #codeView .mp-item .mp-check {
     flex: none;
     flex-basis: calc(var(--spacing) * 4);
     text-align: center;
     color: var(--green);
   }
-  .mp-item .mp-name {
+  #codeView .mp-item .mp-name {
     flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .mp-fav {
+  #codeView .mp-fav {
     cursor: pointer;
     border-style: var(--tw-border-style);
     border-width: 0px;
@@ -1115,16 +1115,16 @@
     line-height: 1;
     color: var(--muted);
   }
-  .mp-fav.on {
+  #codeView .mp-fav.on {
     color: #f5b301;
   }
-  .mp-empty {
+  #codeView .mp-empty {
     padding: calc(var(--spacing) * 3);
     text-align: center;
     font-size: 13px;
     color: var(--muted);
   }
-  .command-palette {
+  #codeView .command-palette {
     margin-inline: auto;
     margin-bottom: calc(var(--spacing) * 2);
     max-height: 300px;
@@ -1138,7 +1138,7 @@
     background-color: var(--panel);
     padding: calc(var(--spacing) * 1.5);
   }
-  .command-item {
+  #codeView .command-item {
     display: flex;
     width: 100%;
     cursor: pointer;
@@ -1156,30 +1156,30 @@
     line-height: var(--tw-leading, var(--text-sm--line-height));
     color: var(--text);
   }
-  .command-item.active {
+  #codeView .command-item.active {
     background-color: var(--panel2);
   }
-  .command-item .cmd-name {
+  #codeView .command-item .cmd-name {
     flex: none;
     font-family: var(--font-mono);
     --tw-font-weight: var(--font-weight-bold);
     font-weight: var(--font-weight-bold);
     color: var(--green);
   }
-  .command-item .cmd-desc {
+  #codeView .command-item .cmd-desc {
     overflow: hidden;
     font-size: 12.5px;
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--muted);
   }
-  .command-empty {
+  #codeView .command-empty {
     padding: calc(var(--spacing) * 3);
     text-align: center;
     font-size: 13px;
     color: var(--muted);
   }
-  .composer-box {
+  #codeView .composer-box {
     margin-inline: auto;
     display: flex;
     width: 100%;
@@ -1194,10 +1194,10 @@
     padding-inline: calc(var(--spacing) * 2.5);
     padding-block: calc(var(--spacing) * 2);
   }
-  .composer-box:focus-within {
+  #codeView .composer-box:focus-within {
     border-color: var(--green);
   }
-  #taskInput {
+  #codeView #taskInput {
     max-height: calc(var(--spacing) * 40);
     width: 100%;
     resize: none;
@@ -1215,12 +1215,12 @@
     --tw-outline-style: none;
     outline-style: none;
   }
-  .composer-toolbar {
+  #codeView .composer-toolbar {
     display: flex;
     align-items: center;
     gap: calc(var(--spacing) * 2);
   }
-  .composer-hint {
+  #codeView .composer-hint {
     overflow: hidden;
     font-size: var(--text-xs);
     line-height: var(--tw-leading, var(--text-xs--line-height));
@@ -1228,10 +1228,10 @@
     white-space: nowrap;
     color: var(--muted);
   }
-  .composer-spacer {
+  #codeView .composer-spacer {
     flex: 1;
   }
-  .composer-note {
+  #codeView .composer-note {
     margin-top: calc(var(--spacing) * 2);
     margin-bottom: var(--spacing);
     text-align: center;
@@ -1239,23 +1239,23 @@
     line-height: var(--tw-leading, var(--text-xs--line-height));
     color: var(--muted);
   }
-  .typing {
+  #codeView .typing {
     display: inline-flex;
     gap: 5px;
     padding-inline: calc(var(--spacing) * 0.5);
     padding-block: calc(var(--spacing) * 1.5);
   }
-  .typing i {
+  #codeView .typing i {
     height: calc(var(--spacing) * 2);
     width: calc(var(--spacing) * 2);
     border-radius: calc(infinity * 1px);
     background-color: var(--muted);
     animation: blink 1.2s infinite;
   }
-  .typing i:nth-child(2) {
+  #codeView .typing i:nth-child(2) {
     animation-delay: .2s;
   }
-  .typing i:nth-child(3) {
+  #codeView .typing i:nth-child(3) {
     animation-delay: .4s;
   }
   @keyframes blink {
@@ -1266,7 +1266,7 @@
       opacity: 1;
     }
   }
-  .empty-hint {
+  #codeView .empty-hint {
     padding-inline: calc(var(--spacing) * 4);
     padding-block: calc(var(--spacing) * 9);
     text-align: center;
@@ -1277,14 +1277,14 @@
     color: var(--muted);
   }
   @media (max-width: 760px) {
-    .layout {
+    #codeView .layout {
       grid-template-columns: 1fr;
     }
-    #workbenchView.sessions-closed .sessions-pane {
+    #codeView #workbenchView.sessions-closed .sessions-pane {
       display: flex;
       transform: translateX(-105%);
     }
-    .sessions-pane {
+    #codeView .sessions-pane {
       position: fixed;
       top: 0px;
       left: 0px;
@@ -1298,10 +1298,10 @@
       transition: transform .25s ease;
       box-shadow: 8px 0 32px rgba(0,0,0,.45);
     }
-    #workbenchView.sessions-open .sessions-pane {
+    #codeView #workbenchView.sessions-open .sessions-pane {
       transform: translateX(0);
     }
-    .sessions-backdrop {
+    #codeView .sessions-backdrop {
       position: fixed;
       inset: 0px;
       z-index: 79;
@@ -1311,16 +1311,16 @@
         background-color: color-mix(in oklab, var(--color-black) 45%, transparent);
       }
     }
-    #workbenchView.sessions-open .sessions-backdrop {
+    #codeView #workbenchView.sessions-open .sessions-backdrop {
       display: block;
     }
-    .session-list {
+    #codeView .session-list {
       max-height: none;
     }
-    .composer-hint {
+    #codeView .composer-hint {
       display: none;
     }
-    .topbar-title span {
+    #codeView .topbar-title span {
       display: none;
     }
   }

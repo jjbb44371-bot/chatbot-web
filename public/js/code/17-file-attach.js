@@ -118,7 +118,7 @@ function openSlashPaletteFromButton() {
 
 async function sendTask(message, extraBody = {}) {
   if (isStreaming || !token) return;
-  saveSettings();
+  codeSaveSettings();
   appendUserBubble(message);
   isStreaming = true;
   let sessionsReloaded = false;
@@ -131,7 +131,7 @@ async function sendTask(message, extraBody = {}) {
   streamReloadSessions = reloadSessionsOnce;
   sendBtn.disabled = true;
   stopBtn.style.display = "";
-  setStatus("Đang làm việc…");
+  setCodeStatus("Đang làm việc…");
   abortController = new AbortController();
   showTypingIndicator();
   try {
@@ -204,7 +204,7 @@ async function sendTask(message, extraBody = {}) {
     streamReloadSessions = null;
     sendBtn.disabled = false;
     stopBtn.style.display = "none";
-    if (token) setStatus("Sẵn sàng");
+    if (token) setCodeStatus("Sẵn sàng");
     reloadSessionsOnce();
   }
 }

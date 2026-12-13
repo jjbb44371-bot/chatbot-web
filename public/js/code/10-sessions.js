@@ -31,7 +31,7 @@ if (sessionsBackdrop) sessionsBackdrop.addEventListener("click", () => setSessio
   setSessionsOpen(initial, false);
 })();
 
-function renderSessionList() {
+function renderCodeSessionList() {
   sessionList.innerHTML = "";
   if (!sessionsCache.length) {
     const empty = document.createElement("div");

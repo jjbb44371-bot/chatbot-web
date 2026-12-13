@@ -39,10 +39,10 @@ async function handleLoginSubmit(event) {
     if (res.ok && data.token) {
       token = data.token;
       try { localStorage.setItem("nvchat_authToken", token); } catch (e) {}
-      currentUser = data.user || { username };
-      storeUser(currentUser);
+      codeCurrentUser = data.user || { username };
+      storeUser(codeCurrentUser);
       loginPassword.value = "";
-      enterWorkbench(currentUser);
+      enterWorkbench(codeCurrentUser);
       return;
     }
     if (res.status === 401) showLoginError("Tên đăng nhập hoặc mật khẩu không đúng.");

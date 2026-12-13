@@ -119,14 +119,14 @@ async function ensureUserControl() {
   if (page && page.controller !== "user") await setBrowserControl("take");
 }
 
-const openBrowserPanelBtn = $("openBrowserPanelBtn");
+const openBrowserPanelBtn = codeEl("openBrowserPanelBtn");
 if (openBrowserPanelBtn) openBrowserPanelBtn.addEventListener("click", () => {
   browserUserClosedPanel = false;
   openBrowserPanel();
 });
-const browserClosePanelBtn = $("browserClosePanelBtn");
+const browserClosePanelBtn = codeEl("browserClosePanelBtn");
 if (browserClosePanelBtn) browserClosePanelBtn.addEventListener("click", () => closeBrowserPanel(true));
-const browserRefreshBtn = $("browserRefreshBtn");
+const browserRefreshBtn = codeEl("browserRefreshBtn");
 if (browserRefreshBtn) browserRefreshBtn.addEventListener("click", async () => {
   browserShotUnsupported = false;
   await refreshBrowserPages(false);
@@ -157,17 +157,17 @@ async function sendBrowserTypedText() {
   await sendBrowserInput({ kind: "type", text });
   if (browserTypeInput) browserTypeInput.value = "";
 }
-const browserTypeSendBtn = $("browserTypeSendBtn");
+const browserTypeSendBtn = codeEl("browserTypeSendBtn");
 if (browserTypeSendBtn) browserTypeSendBtn.addEventListener("click", sendBrowserTypedText);
 if (browserTypeInput) browserTypeInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") { e.preventDefault(); sendBrowserTypedText(); }
 });
-const browserEnterBtn = $("browserEnterBtn");
+const browserEnterBtn = codeEl("browserEnterBtn");
 if (browserEnterBtn) browserEnterBtn.addEventListener("click", async () => {
   await ensureUserControl();
   await sendBrowserInput({ kind: "key", key: "Enter" });
 });
-const browserScrollBtn = $("browserScrollBtn");
+const browserScrollBtn = codeEl("browserScrollBtn");
 if (browserScrollBtn) browserScrollBtn.addEventListener("click", async () => {
   await ensureUserControl();
   await sendBrowserInput({ kind: "scroll", deltaY: 400 });

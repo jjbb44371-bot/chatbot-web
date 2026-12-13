@@ -254,7 +254,7 @@ function setSelectValue(sel, value) {
 function builtinCommands() {
   return [
     { name: "new", desc: "Phiên làm việc mới", run: () => newSessionBtn.click() },
-    { name: "sessions", desc: "Xem danh sách phiên làm việc", run: () => { sessionList.scrollIntoView({ behavior: "smooth", block: "nearest" }); setStatus("Chọn một phiên ở danh sách bên trái"); } },
+    { name: "sessions", desc: "Xem danh sách phiên làm việc", run: () => { sessionList.scrollIntoView({ behavior: "smooth", block: "nearest" }); setCodeStatus("Chọn một phiên ở danh sách bên trái"); } },
     {
       name: "rename", desc: "Đổi tên phiên: /rename <tên mới>",
       run: async (argsStr) => {
@@ -267,7 +267,7 @@ function builtinCommands() {
         if (res.status === 401) { expireAuth(); return; }
         if (!res.ok) { appendErrorBubble("Đổi tên phiên không thành công. Vui lòng thử lại sau ít phút."); return; }
         await loadSessions();
-        setStatus("Đã đổi tên phiên");
+        setCodeStatus("Đã đổi tên phiên");
       },
     },
     {
@@ -281,20 +281,20 @@ function builtinCommands() {
         if (!res.ok) { appendErrorBubble("Xoá ngữ cảnh không thành công. Vui lòng thử lại sau ít phút."); return; }
         resetTimelineState();
         appendAssistantText("Đã xoá ngữ cảnh hội thoại trong phiên này. Các tin nhắn trước đó không còn được gửi cho model nữa; lịch sử hiển thị vẫn giữ nguyên khi bạn mở lại phiên.");
-        setStatus("Đã xoá ngữ cảnh");
+        setCodeStatus("Đã xoá ngữ cảnh");
       },
     },
     {
       name: "compact", desc: "Tóm tắt ngữ cảnh cũ cho gọn",
       run: async () => {
         if (!currentSessionId) { appendErrorBubble("Chưa có phiên nào để tóm tắt. Hãy gửi một nhiệm vụ trước."); return; }
-        setStatus("Đang tóm tắt ngữ cảnh…");
+        setCodeStatus("Đang tóm tắt ngữ cảnh…");
         const res = await fetch("/api/coding/sessions/" + encodeURIComponent(currentSessionId) + "/compact", {
           method: "POST", headers: { Authorization: "Bearer " + token },
         });
         if (res.status === 401) { expireAuth(); return; }
         const j = await res.json().catch(() => ({}));
-        if (!res.ok) { appendErrorBubble("Tóm tắt ngữ cảnh không thành công. Vui lòng thử lại sau ít phút."); setStatus("Sẵn sàng"); return; }
+        if (!res.ok) { appendErrorBubble("Tóm tắt ngữ cảnh không thành công. Vui lòng thử lại sau ít phút."); setCodeStatus("Sẵn sàng"); return; }
         await openSession(currentSessionId);
         appendAssistantText("Đã nén ngữ cảnh hội thoại bằng bản tóm tắt ở đầu phiên.");
       },
@@ -331,7 +331,7 @@ function builtinCommands() {
       run: (argsStr) => {
         if (!VALID_PROFILES.includes(argsStr)) { appendErrorBubble("Chế độ hợp lệ: build, plan, explore. Ví dụ: /profile plan"); return; }
         setSelectValue(profileSelect, argsStr);
-        setStatus(`Chế độ làm việc: ${argsStr}`);
+        setCodeStatus(`Chế độ làm việc: ${argsStr}`);
       },
     },
     {
@@ -339,7 +339,7 @@ function builtinCommands() {
       run: (argsStr) => {
         if (!VALID_MODES.includes(argsStr)) { appendErrorBubble("Chế độ quyền hợp lệ: ask, auto, accept. Ví dụ: /mode auto"); return; }
         setSelectValue(modeSelect, argsStr);
-        setStatus(`Quyền hạn: ${argsStr}`);
+        setCodeStatus(`Quyền hạn: ${argsStr}`);
       },
     },
     {
@@ -349,12 +349,12 @@ function builtinCommands() {
         workspaceInput.value = argsStr;
         workspaceInput.dispatchEvent(new Event("change", { bubbles: true }));
         loadCustomCommands();
-        setStatus(`Workspace: ${argsStr}`);
+        setCodeStatus(`Workspace: ${argsStr}`);
       },
     },
     { name: "thinking", desc: "Bật/tắt suy luận sâu (chỉ tài khoản)", run: () => setDeepThink(!deepThink) },
     { name: "search", desc: "Bật/tắt tìm kiếm web (chỉ tài khoản)", run: () => setWebSearch(!webSearch) },
-    { name: "reload", desc: "Tải lại danh sách model, phiên và lệnh tuỳ chỉnh từ máy chủ", run: async () => { await loadModels(); await loadSessions(); await loadCustomCommands(); setStatus("Đã tải lại từ máy chủ"); } },
+    { name: "reload", desc: "Tải lại danh sách model, phiên và lệnh tuỳ chỉnh từ máy chủ", run: async () => { await loadModels(); await loadSessions(); await loadCustomCommands(); setCodeStatus("Đã tải lại từ máy chủ"); } },
     {
       name: "btw",
       desc: "Hỏi nhanh dựa ngữ cảnh phiên, không lưu lịch sử: /btw <câu hỏi>",
@@ -362,7 +362,7 @@ function builtinCommands() {
         if (!argsStr) { appendErrorBubble("Thiếu câu hỏi. Ví dụ: /btw File nào xử lý đăng nhập?"); return; }
         if (isStreaming) { appendErrorBubble("Đang có lượt chạy dở — hãy chờ lượt đó xong rồi hỏi nhanh."); return; }
         appendUserBubble(`(hỏi nhanh) ${argsStr}`);
-        setStatus("Đang hỏi nhanh…");
+        setCodeStatus("Đang hỏi nhanh…");
         try {
           const res = await fetch("/api/coding/btw", {
             method: "POST",
@@ -376,7 +376,7 @@ function builtinCommands() {
         } catch (e) {
           appendErrorBubble("Không kết nối được máy chủ. Vui lòng kiểm tra lại đường truyền rồi thử lại.");
         } finally {
-          if (token) setStatus("Sẵn sàng");
+          if (token) setCodeStatus("Sẵn sàng");
         }
       },
     },
@@ -436,7 +436,7 @@ function builtinCommands() {
           if (!res.ok || !jj.session?.id) { appendErrorBubble("Nhân bản phiên không thành công. Vui lòng thử lại sau ít phút."); return; }
           await loadSessions();
           await openSession(jj.session.id);
-          setStatus("Đã nhân bản phiên");
+          setCodeStatus("Đã nhân bản phiên");
         } catch (e) { appendErrorBubble("Không kết nối được máy chủ. Vui lòng kiểm tra lại đường truyền rồi thử lại."); }
       },
     },
@@ -581,7 +581,7 @@ function builtinCommands() {
       name: "mcp",
       desc: "Xem trạng thái các máy chủ MCP và công cụ của chúng",
       run: async () => {
-        setStatus("Đang kiểm tra máy chủ MCP…");
+        setCodeStatus("Đang kiểm tra máy chủ MCP…");
         try {
           const res = await fetch("/api/coding/mcp/status", { headers: { Authorization: "Bearer " + token } });
           if (res.status === 401) { expireAuth(); return; }
@@ -602,7 +602,7 @@ function builtinCommands() {
         } catch (e) {
           appendErrorBubble("Không kết nối được máy chủ. Vui lòng kiểm tra lại đường truyền rồi thử lại.");
         } finally {
-          if (token) setStatus("Sẵn sàng");
+          if (token) setCodeStatus("Sẵn sàng");
         }
       },
     },
@@ -716,7 +716,7 @@ async function runCustomCommand(cmd, argsStr) {
   const hadPlaceholder = /\$ARGUMENTS|\$\d+/.test(String(cmd.template || ""));
   prompt = prompt.replaceAll("$ARGUMENTS", argsStr).replace(/\$(\d+)/g, (_, n) => positional[Number(n) - 1] || "");
   if (!hadPlaceholder && argsStr) prompt += `\n\n${argsStr}`;
-  saveSettings();
+  codeSaveSettings();
   sendTask(prompt.trim());
 }
 

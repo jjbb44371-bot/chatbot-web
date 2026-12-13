@@ -17,13 +17,13 @@ function createBubbleRow(role) {
 
 function appendUserBubble(text) {
   const parts = createBubbleRow("user");
-  parts.bubble.innerHTML = escapeHtml(String(text)).replace(/\r\n?/g, "\n").replace(/\n/g, "<br>");
+  parts.bubble.innerHTML = codeEscapeHtml(String(text)).replace(/\r\n?/g, "\n").replace(/\n/g, "<br>");
   scrollTimeline();
 }
 
 function appendAssistantText(text) {
   const parts = createBubbleRow("assistant");
-  parts.bubble.innerHTML = renderMarkdown(String(text || ""));
+  parts.bubble.innerHTML = codeRenderMarkdown(String(text || ""));
   scrollTimeline();
 }
 
@@ -31,7 +31,7 @@ function appendErrorBubble(message) {
   const parts = createBubbleRow("assistant");
   parts.row.className = "msg-row msg error";
   parts.row.querySelector(".avatar").textContent = "!";
-  parts.bubble.innerHTML = escapeHtml(String(message)).replace(/\r\n?/g, "\n").replace(/\n/g, "<br>");
+  parts.bubble.innerHTML = codeEscapeHtml(String(message)).replace(/\r\n?/g, "\n").replace(/\n/g, "<br>");
   scrollTimeline();
 }
 
@@ -47,7 +47,7 @@ function addAssistantDelta(text) {
   if (!text) return;
   if (!assistantBubble) showTypingIndicator();
   assistantBubble.text += text;
-  assistantBubble.bubble.innerHTML = renderMarkdown(assistantBubble.text);
+  assistantBubble.bubble.innerHTML = codeRenderMarkdown(assistantBubble.text);
   scrollTimeline();
 }
 

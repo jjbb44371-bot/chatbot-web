@@ -106,9 +106,9 @@ async function loadSessions() {
     if (!res.ok) throw new Error("sessions failed");
     const data = await res.json().catch(() => ({}));
     sessionsCache = Array.isArray(data.sessions) ? data.sessions : (Array.isArray(data) ? data : []);
-    renderSessionList();
+    renderCodeSessionList();
   } catch (e) {
-    setStatus("Không tải được danh sách phiên. Vui lòng thử lại sau ít phút.");
+    setCodeStatus("Không tải được danh sách phiên. Vui lòng thử lại sau ít phút.");
   }
 }
 
@@ -128,7 +128,7 @@ async function deleteSessionById(id) {
     }
     await loadSessions();
   } catch (e) {
-    setStatus("Không xoá được phiên này. Vui lòng thử lại sau ít phút.");
+    setCodeStatus("Không xoá được phiên này. Vui lòng thử lại sau ít phút.");
   }
 }
 
@@ -141,5 +141,5 @@ function applySessionToControls(session) {
     modelSelect.value = session.model;
     updateModelPickerLabel();
   syncModeWarning();
-  saveSettings();
+  codeSaveSettings();
 }

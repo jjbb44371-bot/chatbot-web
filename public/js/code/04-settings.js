@@ -5,7 +5,7 @@ const DEFAULT_WORKSPACE = "workspace/sample-app";
 const VALID_PROFILES = ["build", "plan", "explore"];
 const VALID_MODES = ["ask", "auto", "accept"];
 
-function loadSettings() {
+function codeLoadSettings() {
   let settings = {};
   try {
     const raw = localStorage.getItem("coding_settings");
@@ -18,7 +18,7 @@ function loadSettings() {
   savedModel = typeof settings.model === "string" ? settings.model : "";
 }
 
-function saveSettings() {
+function codeSaveSettings() {
   try {
     localStorage.setItem("coding_settings", JSON.stringify({
       workspace: workspaceInput.value.trim() || DEFAULT_WORKSPACE,
@@ -34,6 +34,6 @@ function syncModeWarning() {
 }
 
 [workspaceInput, profileSelect, modeSelect, modelSelect].forEach((el) => {
-  el.addEventListener("change", () => { saveSettings(); syncModeWarning(); });
+  el.addEventListener("change", () => { codeSaveSettings(); syncModeWarning(); });
 });
-workspaceInput.addEventListener("input", () => saveSettings());
+workspaceInput.addEventListener("input", () => codeSaveSettings());
