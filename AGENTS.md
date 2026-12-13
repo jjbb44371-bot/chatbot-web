@@ -359,7 +359,13 @@ Aim for a clean, familiar ChatGPT-like feel. No filler text.
   reload. `/goal pause` aborts the running stream before persisting;
   `/goal resume` (when idle) re-sends the last task with the restored goal;
   setting a new goal while streaming aborts the current run first, then
-  saves, then sends — never save-without-send.
+  saves, then sends — never save-without-send. `/team` (alias
+  `/agent-team`) starts a team-lead run: the lead must parallelise
+  independent exploration/design/review work through the `subagent` tool's
+  `tasks` batches, then synthesise and create the whole project itself in
+  the current workspace (new subfolder when the workspace is not already
+  that project), verify it, and report structure, per-member contributions
+  and evidence — the project description is also set as the run goal.
 - **Permissions — the user's three modes:** (1) *Ask first* — every file
   edit/command stops for per-action approval; (2) *Auto with blocks* —
   automatic inside the workspace plus a check-command allowlist, anything

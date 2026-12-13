@@ -103,6 +103,32 @@ async function showGoalStatus() {
   appendAssistantText(lines.join("\n"));
 }
 
+/* ---------- Agent Team: trưởng nhóm chia việc cho subagent song song,
+   tự tổng hợp và dựng dự án từ đầu đến cuối trong workspace hiện tại ---------- */
+async function runAgentTeam(argsStr) {
+  const trimmed = String(argsStr || "").trim();
+  if (!trimmed) {
+    appendAssistantText("Cách dùng: `/team <mô tả dự án cần tạo từ đầu đến cuối>`\nVí dụ: `/team Tạo trang web tĩnh giới thiệu quán cà phê trong thư mục moi-ca-phe gồm index.html, style.css, app.js; có nút xem thực đơn`\nAgent trưởng nhóm sẽ chia việc cho các subagent chạy song song (khám phá, thiết kế, kiểm thử), rồi tự tổng hợp, tạo toàn bộ file, chạy kiểm tra và báo cáo cấu trúc dự án. Mục tiêu được đặt kèm để hệ thống tự rà soát tới khi đạt (giới hạn mặc định 3 lượt/30 phút, chỉnh bằng hậu tố `[maxAttempts=5, maxMinutes=60]`).");
+    return;
+  }
+  if (isStreaming) {
+    appendAssistantText("Đang có lượt chạy dở — dừng lượt đó để khởi động agent team…");
+    await stopStreaming();
+  }
+  const task = [
+    `Bạn là trưởng nhóm agent (team lead). Mục tiêu dự án cần hoàn thành từ đầu đến cuối: ${trimmed}`,
+    "",
+    "Cách làm việc bắt buộc:",
+    "1. Lập kế hoạch ngắn: chia dự án thành các phần độc lập và nêu rõ phần nào giao cho subagent.",
+    "2. Dùng công cụ subagent với tham số tasks (mảng tối đa 3 phần tử {profile, task}) để chạy SONG SONG các việc độc lập — ví dụ một subagent khám phá hiện trạng workspace, một subagent thiết kế cấu trúc/thông điệp, một subagent rà soát rủi ro và cách kiểm thử. Mỗi subagent phải nhận nhiệm vụ hoàn chỉnh, tự chứa.",
+    "3. Nhận kết quả từ các subagent rồi TỰ tổng hợp: trực tiếp tạo và sửa toàn bộ file cần thiết để dự án hoàn thiện trong workspace hiện tại. Nếu workspace chưa phải là dự án đó, tạo thư mục con riêng cho dự án; không phá vỡ code sẵn có không liên quan.",
+    "4. Chạy kiểm tra phù hợp với loại dự án (test/lint/build hoặc chạy thử) và sửa lỗi tới khi đạt; nếu cần thêm góc nhìn độc lập trước khi chốt, gọi thêm một đợt subagent rà soát.",
+    "5. Báo cáo cuối gồm: cây thư mục đã tạo, mỗi subagent đã đảm nhiệm phần nào và kết quả, cách chạy dự án, và bằng chứng kiểm tra (lệnh đã chạy + kết quả cụ thể).",
+  ].join("\n");
+  updateGoalChip({ goal: trimmed, status: "active", progress: 0 });
+  sendTask(task, { goal: trimmed });
+}
+
 function showShellApprovalCard(info) {
   return new Promise((resolve) => {
     const card = document.createElement("div");
@@ -454,6 +480,16 @@ function builtinCommands() {
         }
         sendTask(`Mục tiêu cần đạt:\n${trimmed}\n\nHãy thực hiện nhiệm vụ này cho tới khi mục tiêu đạt. Khi báo cáo cuối, nêu rõ bằng chứng đã đạt mục tiêu (file đã đổi, kết quả kiểm tra).`, { goal: trimmed });
       },
+    },
+    {
+      name: "team",
+      desc: "Agent team: chia việc cho subagent song song và tạo dự án từ đầu đến cuối",
+      run: (argsStr) => runAgentTeam(argsStr),
+    },
+    {
+      name: "agent-team",
+      desc: "Như /team: đội ngũ agent tạo dự án hoàn chỉnh từ đầu đến cuối",
+      run: (argsStr) => runAgentTeam(argsStr),
     },
     {
       name: "schedule",
