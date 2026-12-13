@@ -67,6 +67,29 @@ db.exec(`
     ended_at     INTEGER
   );
   CREATE INDEX IF NOT EXISTS idx_jobs_user ON background_jobs(user_id, started_at);
+  CREATE TABLE IF NOT EXISTS team_tasks (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id  TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    detail      TEXT NOT NULL DEFAULT '',
+    assignee    TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'pending',
+    depends_on  INTEGER,
+    result      TEXT NOT NULL DEFAULT '',
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_team_tasks_session ON team_tasks(session_id, id);
+  CREATE TABLE IF NOT EXISTS team_messages (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id  TEXT NOT NULL,
+    from_agent  TEXT NOT NULL,
+    to_agent    TEXT NOT NULL DEFAULT 'lead',
+    body        TEXT NOT NULL,
+    created_at  INTEGER NOT NULL,
+    read_at     INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_team_messages_session ON team_messages(session_id, id);
 `);
 // Migration cho database đã tồn tại: thêm cột đóng băng system prompt theo phiên
 try { db.exec("ALTER TABLE sessions ADD COLUMN system_prompt TEXT NOT NULL DEFAULT ''"); } catch {}

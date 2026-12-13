@@ -54,4 +54,5 @@ export class CodingService {
   browserScreenshot(req: any, res: any) { return this.legacy.call(CODING, "handleBrowserScreenshot", req, res); }
   browserControl(req: any, res: any) { return this.legacy.call(CODING, "handleBrowserControl", req, res); }
   browserInput(req: any, res: any) { return this.legacy.call(CODING, "handleBrowserInput", req, res); }
+  teamStatus(req: any, res: any, id: string) { return this.legacy.call(CODING, "handleCodingTeamStatus", req, res, id); }
 }

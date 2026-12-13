@@ -18,7 +18,8 @@ import * as backgroundJobs from "../services/background-jobs.js";
 import * as skillsMod from "../services/skills.js";
 import * as mcpClient from "../services/mcp-client.js";
 import * as browserSvc from "../services/browser.js";
-import { toolsForProfile, isReadOnlyTool } from "./tool-registry.js";
+import { toolsForProfile, isReadOnlyTool, TEAM_TOOLS } from "./tool-registry.js";
+import * as teamDb from "../db.js";
 import * as providersSvc from "../services/providers.js";
 import { runExecuteCode } from "./harness/tool-executor.js";
 import { runPreToolHooks, runPostToolHooks } from "./harness/hooks.js";
@@ -74,12 +75,18 @@ async function currentMemoryCombined(userId, fallback) {
 }
 
 /* Cầu nối cho execute: áp cổng quyền cho từng lời gọi tools.* từ đoạn code của model. */
-async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permissionMode, systemPrompt, messages, emit, signal, userId = 0, depth = 0, goal = null, goalBounds = null, visionFallback = null, allowedModelIds = [], contextLimit = 0 }) {
+async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permissionMode, systemPrompt, messages, emit, signal, userId = 0, depth = 0, goal = null, goalBounds = null, team = null, visionFallback = null, allowedModelIds = [], contextLimit = 0 }) {
   // Cặp provider/model có thể thay đổi trong lượt (vd chuyển sang model thị
   // giác dự phòng khi đọc ảnh); mọi lượt gọi model đều dùng cặp hiện tại.
   let currentProvider = provider;
   let currentModel = model;
   const tools = [...toolsForProfile(profile, depth, browserSvc.browserAvailable())];
+  /* Agent team (mô hình Claude Code Agent Teams): khi phiên chạy có team,
+     lead và từng thành viên đều có công cụ bảng việc + hộp thư chung. */
+  if (team) {
+    const have = new Set(tools.map((t) => t.function?.name));
+    for (const t of TEAM_TOOLS) if (!have.has(t.function?.name)) tools.push(t);
+  }
   try { tools.push(...await mcpClient.getToolDefinitions()); } catch {}
   let finalText = null;
   let goalAttempt = 0;
@@ -113,6 +120,50 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
       if (previewPortsEmitted.has(hit.port)) continue;
       previewPortsEmitted.add(hit.port);
       emit({ type: "preview.available", port: hit.port, url: hit.url, command: commandSummary || "" });
+    }
+  };
+
+  const emitTeamUpdate = () => {
+    if (!team) return;
+    try { emit({ type: "team.update", snapshot: teamDb.teamSnapshot(team.sessionId, team.agentName) }); } catch {}
+  };
+  const executeTeamTool = (toolName, args) => {
+    if (!team) return "Chưa có agent team nào đang hoạt động trong phiên này. Team chỉ được mở khi chạy bằng lệnh /team.";
+    const sid = team.sessionId;
+    const me = team.agentName || "lead";
+    switch (toolName) {
+      case "team_task_create": {
+        const task = teamDb.createTeamTask(sid, {
+          title: args.title, detail: args.detail, assignee: args.assignee, dependsOn: args.dependsOn,
+        });
+        emitTeamUpdate();
+        return JSON.stringify({ ok: true, task });
+      }
+      case "team_task_list": {
+        const snap = teamDb.teamSnapshot(sid, me);
+        return JSON.stringify({ tasks: snap.tasks, unread: snap.unread });
+      }
+      case "team_task_claim": {
+        const r = teamDb.claimTeamTask(sid, args.taskId, me);
+        emitTeamUpdate();
+        return JSON.stringify(r);
+      }
+      case "team_task_update": {
+        const r = teamDb.updateTeamTask(sid, args.taskId, { status: args.status, result: args.result, assignee: args.assignee });
+        emitTeamUpdate();
+        return JSON.stringify(r);
+      }
+      case "team_send_message": {
+        const r = teamDb.postTeamMessage(sid, me, args.to || "lead", args.body);
+        emitTeamUpdate();
+        return JSON.stringify({ ok: true, id: r.id, from: me, to: args.to || "lead" });
+      }
+      case "team_read_inbox": {
+        const messages = teamDb.readTeamInbox(sid, me);
+        return JSON.stringify({ messages });
+      }
+      default:
+        return `Công cụ team không tồn tại: ${toolName}`;
     }
   };
 
@@ -301,7 +352,9 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
         resultText = `Lỗi: ${previewError}`;
         status = "error";
       } else {
-        let perm = toolName === "memory"
+        let perm = toolName.startsWith("team_")
+          ? { effect: "allow", resource: "team" }
+          : toolName === "memory"
           ? { effect: "allow", resource: String(args?.target || "memory") }
           : toolName === "subagent" && Array.isArray(args?.tasks) && args.tasks.length
             ? { effect: "allow", resource: "tasks" } // lô: quyền kiểm tra theo từng phần tử ở nhánh subagent
@@ -404,6 +457,7 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
                 const job = backgroundJobs.killJob(String(args.jobId || ""), userId);
                 resultText = job ? `Đã gửi lệnh dừng. Trạng thái job: ${job.status}` : `Không tìm thấy job nền: ${args.jobId}`;
               }
+              else if (toolName.startsWith("team_")) resultText = executeTeamTool(toolName, args);
               else if (toolName === "memory") {
                 const action = args.action || "read";
                 const target = args.target || "memory";
@@ -464,8 +518,14 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
                     }
                     return { subProvider, subModel, usedModelNote };
                   };
-                  const runOneSubagent = async (subProfile, taskText, argsLike) => {
+                  const runOneSubagent = async (subProfile, taskText, argsLike, agentName = "") => {
                     const { subProvider, subModel, usedModelNote } = await resolveSubAgentModel(argsLike, taskText);
+                    /* Thành viên team: có tên riêng, nhận bảng việc + hộp
+                       thư lúc bắt đầu và có công cụ team như lead. */
+                    const childTeam = team ? { sessionId: team.sessionId, agentName: String(agentName || `${subProfile}-1`) } : null;
+                    const boardText = childTeam
+                      ? teamDb.formatTeamBoard(teamDb.teamSnapshot(childTeam.sessionId, childTeam.agentName), childTeam.agentName)
+                      : "";
                     const subEmit = (ev) => {
                       try {
                         if (ev.type === "tool.update" && ev.part) emit({ ...ev, part: { ...ev.part, subagent: subProfile } });
@@ -475,11 +535,19 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
                     const sub = await runAgent({
                       provider: subProvider, apiKey, model: subModel, workspaceRoot, profile: subProfile, permissionMode,
                       messages: [
-                        { role: "system", content: [buildCodingGuardrails(), buildWorkspaceContext(workspaceRoot), subInstructions[subProfile], "Bạn là subagent được mở để làm đúng nhiệm vụ con dưới đây. Kết quả cuối chỉ gồm phần tóm tắt dành cho lượt chính — viết gọn, nêu file/đã kiểm tra gì, không lời chào."].filter(Boolean).join("\n\n") },
+                        { role: "system", content: [buildCodingGuardrails(), buildWorkspaceContext(workspaceRoot), subInstructions[subProfile], "Bạn là subagent được mở để làm đúng nhiệm vụ con dưới đây. Kết quả cuối chỉ gồm phần tóm tắt dành cho lượt chính — viết gọn, nêu file/đã kiểm tra gì, không lời chào.", childTeam ? `Bạn là thành viên "${childTeam.agentName}" của agent team (lead nhận thư tại địa chỉ "lead"). Bảng việc chung và tin nhắn chưa đọc lúc bạn bắt đầu:\n${boardText}\nQuy tắc team: dùng team_task_list xem việc, team_task_claim nhận việc chưa bị chặn bởi phụ thuộc, team_send_message nhắn cho lead hoặc thành viên khác theo tên (hoặc "everyone"), team_task_update báo hoàn thành kèm kết quả. Đừng sửa file thuộc nhiệm vụ của thành viên khác.` : ""].filter(Boolean).join("\n\n") },
                         { role: "user", content: String(taskText || "") },
                       ],
-                      emit: subEmit, signal, userId, depth: depth + 1, goal: null, visionFallback, allowedModelIds,
+                      emit: subEmit, signal, userId, depth: depth + 1, goal: null, team: childTeam, visionFallback, allowedModelIds,
                     });
+                    if (childTeam) {
+                      /* Thông báo idle tự động cho lead (kèm đáp án cuối)
+                         như mô hình Agent Teams: lead không phải chờ hỏi. */
+                      try {
+                        teamDb.postTeamMessage(childTeam.sessionId, childTeam.agentName, "lead", `[idle] ${childTeam.agentName} đã xong lượt: ${String(sub.finalText || "").slice(0, 1200)}`);
+                        emit({ type: "team.update", snapshot: teamDb.teamSnapshot(childTeam.sessionId, team.agentName) });
+                      } catch {}
+                    }
                     return { finalText: sub.finalText, usedModelNote };
                   };
                   const rawTasks = Array.isArray(args?.tasks) && args.tasks.length ? args.tasks.slice(0, 3) : null;
@@ -500,8 +568,9 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
                             continue;
                           }
                           const subProfile = ["build", "plan", "explore"].includes(rawProfile) ? rawProfile : "explore";
-                          const one = await runOneSubagent(subProfile, taskText, el);
-                          results[idx] = `Kết quả từ subagent ${idx} (${subProfile}${one.usedModelNote ? ", model " + one.usedModelNote : ""}):\n${one.finalText}`;
+                          const agentName = String(el?.name || "").trim() || `${subProfile}-${idx + 1}`;
+                          const one = await runOneSubagent(subProfile, taskText, el, agentName);
+                          results[idx] = `Kết quả từ thành viên ${agentName} (${subProfile}${one.usedModelNote ? ", model " + one.usedModelNote : ""}):\n${one.finalText}`;
                         } catch (e) {
                           results[idx] = `Subagent ${idx} lỗi: ${e.message}`;
                         }
@@ -509,10 +578,17 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
                     };
                     await Promise.all(Array.from({ length: Math.min(3, rawTasks.length) }, () => worker()));
                     resultText = results.join("\n\n");
+                    if (team) {
+                      try { resultText += `\n\nBảng nhóm hiện tại:\n${teamDb.formatTeamBoard(teamDb.teamSnapshot(team.sessionId, team.agentName), team.agentName)}`; } catch {}
+                    }
                   } else {
                     const subProfile = ["build", "plan", "explore"].includes(args?.profile) ? args.profile : "explore";
-                    const one = await runOneSubagent(subProfile, String(args?.task || ""), args);
-                    resultText = `Kết quả từ subagent (${subProfile}${one.usedModelNote ? ", model " + one.usedModelNote : ""}):\n${one.finalText}`;
+                    const agentName = String(args?.name || "").trim() || subProfile;
+                    const one = await runOneSubagent(subProfile, String(args?.task || ""), args, agentName);
+                    resultText = `Kết quả từ thành viên ${agentName} (${subProfile}${one.usedModelNote ? ", model " + one.usedModelNote : ""}):\n${one.finalText}`;
+                    if (team) {
+                      try { resultText += `\n\nBảng nhóm hiện tại:\n${teamDb.formatTeamBoard(teamDb.teamSnapshot(team.sessionId, team.agentName), team.agentName)}`; } catch {}
+                    }
                   }
                 }
               }

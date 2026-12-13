@@ -108,7 +108,29 @@ async function showGoalStatus() {
 async function runAgentTeam(argsStr) {
   const trimmed = String(argsStr || "").trim();
   if (!trimmed) {
-    appendAssistantText("Cách dùng: `/team <mô tả dự án cần tạo từ đầu đến cuối>`\nVí dụ: `/team Tạo trang web tĩnh giới thiệu quán cà phê trong thư mục moi-ca-phe gồm index.html, style.css, app.js; có nút xem thực đơn`\nAgent trưởng nhóm sẽ chia việc cho các subagent chạy song song (khám phá, thiết kế, kiểm thử), rồi tự tổng hợp, tạo toàn bộ file, chạy kiểm tra và báo cáo cấu trúc dự án. Mục tiêu được đặt kèm để hệ thống tự rà soát tới khi đạt (giới hạn mặc định 3 lượt/30 phút, chỉnh bằng hậu tố `[maxAttempts=5, maxMinutes=60]`).");
+    appendAssistantText("Cách dùng: `/team <mô tả dự án cần tạo từ đầu đến cuối>` · `/team status` xem bảng việc/hộp thư của phiên\nVí dụ: `/team Tạo trang web tĩnh giới thiệu quán cà phê trong thư mục moi-ca-phe gồm index.html, style.css, app.js; có nút xem thực đơn`\nBạn (lead) sẽ tạo nhiệm vụ trên bảng chung, mở các teammate song song — họ tự nhận việc, nhắn tin trực tiếp cho nhau qua hộp thư và báo hoàn thành trên bảng — rồi bạn tổng hợp, tạo toàn bộ file, chạy kiểm tra và báo cáo. Mục tiêu được đặt kèm để hệ thống tự rà soát tới khi đạt (giới hạn mặc định 3 lượt/30 phút, chỉnh bằng hậu tố `[maxAttempts=5, maxMinutes=60]`).");
+    return;
+  }
+  if (trimmed.toLowerCase() === "status") {
+    if (!currentSessionId) { appendErrorBubble("Chưa có phiên nào. Hãy chạy một lệnh /team trước."); return; }
+    try {
+      const res = await fetch("/api/coding/sessions/" + encodeURIComponent(currentSessionId) + "/team", {
+        headers: { Authorization: "Bearer " + token },
+      });
+      const jj = await res.json().catch(() => ({}));
+      if (res.status === 401) { expireAuth(); return; }
+      if (!res.ok) { appendErrorBubble(jj.detail || "Chưa xem được bảng nhóm lúc này."); return; }
+      const tasks = jj.team?.tasks || [];
+      const msgs = jj.team?.recentMessages || [];
+      if (!tasks.length && !msgs.length) { appendAssistantText("Phiên này chưa có agent team nào (bảng việc trống). Chạy `/team <mô tả dự án>` để khởi động team."); return; }
+      const lines = ["**Bảng việc của team:**"];
+      for (const tk of tasks) lines.push(`- #${tk.id} [${tk.status}] ${tk.title}${tk.assignee ? ` — ${tk.assignee}` : ""}${tk.dependsOn ? ` (chờ #${tk.dependsOn})` : ""}${tk.result ? ` — ${String(tk.result).slice(0, 160)}` : ""}`);
+      if (msgs.length) {
+        lines.push("", "**Hộp thư gần nhất:**");
+        for (const m of msgs.slice(-10)) lines.push(`- ${m.from} → ${m.to}: ${String(m.body).slice(0, 200)}`);
+      }
+      appendAssistantText(lines.join("\n"));
+    } catch (e) { appendErrorBubble("Không kết nối được máy chủ. Vui lòng kiểm tra lại đường truyền rồi thử lại."); }
     return;
   }
   if (isStreaming) {
@@ -116,17 +138,18 @@ async function runAgentTeam(argsStr) {
     await stopStreaming();
   }
   const task = [
-    `Bạn là trưởng nhóm agent (team lead). Mục tiêu dự án cần hoàn thành từ đầu đến cuối: ${trimmed}`,
+    `Bạn là team lead của một agent team. Mục tiêu dự án cần hoàn thành từ đầu đến cuối: ${trimmed}`,
     "",
-    "Cách làm việc bắt buộc:",
-    "1. Lập kế hoạch ngắn: chia dự án thành các phần độc lập và nêu rõ phần nào giao cho subagent.",
-    "2. Dùng công cụ subagent với tham số tasks (mảng tối đa 3 phần tử {profile, task}) để chạy SONG SONG các việc độc lập — ví dụ một subagent khám phá hiện trạng workspace, một subagent thiết kế cấu trúc/thông điệp, một subagent rà soát rủi ro và cách kiểm thử. Mỗi subagent phải nhận nhiệm vụ hoàn chỉnh, tự chứa.",
-    "3. Nhận kết quả từ các subagent rồi TỰ tổng hợp: trực tiếp tạo và sửa toàn bộ file cần thiết để dự án hoàn thiện trong workspace hiện tại. Nếu workspace chưa phải là dự án đó, tạo thư mục con riêng cho dự án; không phá vỡ code sẵn có không liên quan.",
-    "4. Chạy kiểm tra phù hợp với loại dự án (test/lint/build hoặc chạy thử) và sửa lỗi tới khi đạt; nếu cần thêm góc nhìn độc lập trước khi chốt, gọi thêm một đợt subagent rà soát.",
-    "5. Báo cáo cuối gồm: cây thư mục đã tạo, mỗi subagent đã đảm nhiệm phần nào và kết quả, cách chạy dự án, và bằng chứng kiểm tra (lệnh đã chạy + kết quả cụ thể).",
+    "Cách làm việc bắt buộc theo mô hình agent team:",
+    "1. Tạo nhiệm vụ trên BẢNG CHUNG bằng team_task_create trước khi mở thành viên: mỗi nhiệm vụ một đầu ra rõ ràng, đặt dependsOn khi nhiệm vụ sau phải chờ nhiệm vụ trước, đặt assignee theo tên thành viên bạn sẽ mở. Quy mô hợp lý: 2-4 thành viên, mỗi người vài nhiệm vụ.",
+    "2. Mở teammates bằng công cụ subagent, ĐẶT TÊN riêng cho từng thành viên (trường name, ví dụ researcher, designer, tester) và chạy song song bằng tasks (tối đa 3/đợt). Mỗi teammate có ngữ cảnh riêng, nhận bảng việc + hộp thư lúc bắt đầu, và có đủ công cụ team_* như bạn.",
+    "3. Teammates tự nhận việc bằng team_task_claim (việc bị chặn bởi phụ thuộc không nhận được; một việc chỉ một người), nhắn trực tiếp cho nhau bằng team_send_message theo tên khi phát hiện điều đồng đội cần biết, và báo hoàn thành bằng team_task_update kèm kết quả. Bạn theo dõi bằng team_task_list và team_read_inbox giữa các đợt; khi một nhiệm vụ hoàn thành, các nhiệm vụ chờ nó tự được mở khóa.",
+    "4. Khi mọi nhiệm vụ trên bảng đã done (hoặc các stuck đã được xử lý), TỰ tổng hợp: trực tiếp tạo và sửa toàn bộ file để dự án hoàn thiện trong workspace hiện tại. Nếu workspace chưa phải là dự án đó, tạo thư mục con riêng cho dự án; tránh hai thành viên sửa cùng một file.",
+    "5. Chạy kiểm tra phù hợp (test/lint/build hoặc chạy thử) và sửa lỗi tới khi đạt.",
+    "6. Báo cáo cuối gồm: bảng nhiệm vụ cuối cùng (ai làm gì, trạng thái), các giao tiếp đáng chú ý trong hộp thư, cây thư mục đã tạo, cách chạy dự án, và bằng chứng kiểm tra (lệnh đã chạy + kết quả cụ thể).",
   ].join("\n");
   updateGoalChip({ goal: trimmed, status: "active", progress: 0 });
-  sendTask(task, { goal: trimmed });
+  sendTask(task, { goal: trimmed, team: true });
 }
 
 function showShellApprovalCard(info) {

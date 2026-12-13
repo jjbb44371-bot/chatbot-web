@@ -92,6 +92,11 @@ export class CodingController {
     return this.codingService.goal(req, res, id);
   }
 
+  @Get("sessions/:id/team")
+  teamStatus(@Req() req: any, @Res() res: any, @Param("id") id: string) {
+    return this.codingService.teamStatus(req, res, id);
+  }
+
   // --- Lịch hẹn & lệnh nền ---
   @Get("schedules")
   listSchedules(@Req() req: any, @Res() res: any) { return this.codingService.listSchedules(req, res); }

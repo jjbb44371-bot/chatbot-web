@@ -189,6 +189,8 @@ export async function handleCodingChat(req, res) {
         codingDb.appendEvent(session.id, "text", { role: "assistant", content: String(event.text).trim() });
       else if (event.type === "preview.available")
         codingDb.appendEvent(session.id, "preview", { payload: { port: event.port, url: event.url, command: event.command || "" } });
+      else if (event.type === "team.update")
+        codingDb.appendEvent(session.id, "team", { payload: event.snapshot || {} });
       else if (event.type === "tool.update" && event.part)
         codingDb.appendEvent(session.id, "tool", { payload: event.part });
       else if (event.type === "approval.request")
@@ -229,7 +231,9 @@ export async function handleCodingChat(req, res) {
         ...historyTexts,
         { role: "user", content: task },
       ],
-      emit, signal: abort.signal, userId: authUser.id, goal: activeGoal, goalBounds, visionFallback, allowedModelIds, contextLimit,
+      emit, signal: abort.signal, userId: authUser.id, goal: activeGoal, goalBounds,
+      team: body.team === true ? { sessionId: session.id, agentName: "lead" } : null,
+      visionFallback, allowedModelIds, contextLimit,
     });
     for (const chunk of (finalText.match(/[\s\S]{1,40}/g) || []))
       emit({ type: "text.delta", text: chunk });
@@ -720,4 +724,13 @@ export async function handleBrowserInput(req, res) {
   } catch (e) {
     return sendJson(res, 404, { detail: String(e?.message || e).slice(0, 300) });
   }
+}
+
+export async function handleCodingTeamStatus(req, res, sidParam) {
+  const authUser = getAuthUser(req);
+  if (!authUser) return sendJson(res, 401, { code: "auth_required", detail: "Tính năng này chỉ dành cho tài khoản đã đăng nhập" });
+  const sid = sidParam;
+  if (!codingDb.getSessionOwned(sid, authUser.id))
+    return sendJson(res, 404, { detail: "Không tìm thấy phiên làm việc" });
+  return sendJson(res, 200, { team: codingDb.teamSnapshot(sid, "lead") });
 }

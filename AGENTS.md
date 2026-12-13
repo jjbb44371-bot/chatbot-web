@@ -360,12 +360,23 @@ Aim for a clean, familiar ChatGPT-like feel. No filler text.
   `/goal resume` (when idle) re-sends the last task with the restored goal;
   setting a new goal while streaming aborts the current run first, then
   saves, then sends — never save-without-send. `/team` (alias
-  `/agent-team`) starts a team-lead run: the lead must parallelise
-  independent exploration/design/review work through the `subagent` tool's
-  `tasks` batches, then synthesise and create the whole project itself in
-  the current workspace (new subfolder when the workspace is not already
-  that project), verify it, and report structure, per-member contributions
-  and evidence — the project description is also set as the run goal.
+  `/agent-team`) runs a Claude-Code-style agent team for the session: the
+  lead creates tasks with dependencies on the shared board
+  (`team_task_create`), spawns named teammates via `subagent`
+  (`team_task_claim` is exclusive and dependency-gated, `team_send_message`
+  / `team_read_inbox` are the mailbox — every member can message any other
+  by name, `team_task_update` reports completion), each teammate receives
+  the board snapshot at spawn and auto-notifies the lead on idle; board and
+  mailbox persist in `coding.db` (`team_tasks`/`team_messages`, visible via
+  `GET /api/coding/sessions/:id/team` and `/team status`). Known deviation
+  from Claude Code: teammates here are synchronous child runs inside the
+  lead's turn (no independent long-lived sessions, idle-wake loops, plan
+  approval or shutdown handshake, and no direct user-to-teammate chat yet),
+  and there is one team per session with no nested teams. The lead
+  synthesises and creates the whole project itself in the current workspace
+  (new subfolder when needed), verifies it, and reports structure,
+  per-member contributions and evidence — the project description is also
+  set as the run goal.
 - **Permissions — the user's three modes:** (1) *Ask first* — every file
   edit/command stops for per-action approval; (2) *Auto with blocks* —
   automatic inside the workspace plus a check-command allowlist, anything

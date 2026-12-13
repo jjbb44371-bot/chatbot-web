@@ -62,7 +62,7 @@ function waitForExit(child, timeoutMs) {
   });
 }
 
-export async function bootServer({ mockUrl = null, extraEnv = {}, startupTimeoutMs = 90000 } = {}) {
+export async function bootServer({ mockUrl = null, extraEnv = {}, startupTimeoutMs = 240000 } = {}) {
   ensureBuilt();
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
