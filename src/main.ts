@@ -28,6 +28,11 @@ async function main(): Promise<void> {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, Accept");
+    /* Header bảo vệ nội dung: chống sniff kiểu dữ liệu và rò rỉ referer;
+       riêng nhóm /api/auth không cho bộ nhớ đệm lưu phản hồi (token). */
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    if (String(req.url || "").startsWith("/api/auth")) res.setHeader("Cache-Control", "no-store");
     if (req.method === "OPTIONS") {
       res.status(204).end();
       return;

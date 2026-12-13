@@ -55,6 +55,18 @@ db.exec(`
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_schedules_due ON schedules(status, run_at);
+  CREATE TABLE IF NOT EXISTS background_jobs (
+    id           TEXT PRIMARY KEY,
+    user_id      INTEGER NOT NULL,
+    command_line TEXT NOT NULL DEFAULT '',
+    workspace    TEXT NOT NULL DEFAULT '',
+    status       TEXT NOT NULL DEFAULT 'running',
+    output       TEXT NOT NULL DEFAULT '',
+    exit_code    INTEGER,
+    started_at   INTEGER NOT NULL,
+    ended_at     INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_jobs_user ON background_jobs(user_id, started_at);
 `);
 // Migration cho database đã tồn tại: thêm cột đóng băng system prompt theo phiên
 try { db.exec("ALTER TABLE sessions ADD COLUMN system_prompt TEXT NOT NULL DEFAULT ''"); } catch {}
@@ -81,6 +93,19 @@ export const stmtTouchSession = db.prepare("UPDATE sessions SET updated_at = ?, 
 export const stmtSetTitle = db.prepare("UPDATE sessions SET title = ? WHERE id = ?");
 export const stmtDeleteEvents = db.prepare("DELETE FROM events WHERE session_id = ?");
 export const stmtDeleteSession = db.prepare("DELETE FROM sessions WHERE id = ?");
+export const stmtUpsertJob = db.prepare(`
+  INSERT INTO background_jobs(id,user_id,command_line,workspace,status,output,exit_code,started_at,ended_at)
+  VALUES(?,?,?,?,?,?,?,?,?)
+  ON CONFLICT(id) DO UPDATE SET status=excluded.status, output=excluded.output,
+    exit_code=excluded.exit_code, ended_at=excluded.ended_at
+`);
+export const stmtGetJobRow = db.prepare("SELECT * FROM background_jobs WHERE id = ?");
+export const stmtMarkJobsInterrupted = db.prepare(
+  "UPDATE background_jobs SET status = 'interrupted', ended_at = ? WHERE status = 'running'"
+);
+export const stmtPruneOldJobs = db.prepare(
+  "DELETE FROM background_jobs WHERE status != 'running' AND ended_at IS NOT NULL AND ended_at < ?"
+);
 export const stmtInsertEvent = db.prepare(
   "INSERT INTO events(session_id,kind,role,content,payload,created_at) VALUES(?,?,?,?,?,?)"
 );

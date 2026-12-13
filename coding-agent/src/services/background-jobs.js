@@ -6,10 +6,37 @@
 import path from "node:path";
 import crypto from "node:crypto";
 import { resolveInWorkspace, stripAnsi, usePtyFor, spawnManaged } from "../agent/tools.js";
+import { stmtUpsertJob, stmtGetJobRow, stmtMarkJobsInterrupted, stmtPruneOldJobs } from "../db.js";
 
 const jobs = new Map();
 const MAX_JOBS = 50;
 const OUTPUT_CAP = 64000;
+
+/* Ghi trạng thái job xuống coding.db: tiến trình con không sống lại sau
+   khi máy chủ khởi động lại, nhưng bản ghi (lệnh, output đã gom, trạng
+   thái) vẫn tra cứu được — job đang chạy dở được đánh dấu "interrupted"
+   lúc khởi động (recoverInterruptedJobs) thay vì biến mất không dấu. */
+function persistJob(job, force = false) {
+  try {
+    const now = Date.now();
+    if (!force && job._lastPersist && now - job._lastPersist < 2000) return;
+    job._lastPersist = now;
+    stmtUpsertJob.run(
+      job.id, job.userId, job.commandLine, job.workspaceRoot || "", job.status,
+      String(job.output || "").slice(-OUTPUT_CAP), job.exitCode ?? null,
+      job.startedAt, job.endedAt ?? null,
+    );
+  } catch {}
+}
+
+/* Gọi một lần lúc máy chủ khởi động: job còn "running" trong DB thuộc về
+   tiến trình cũ đã chết -> chuyển thành interrupted. */
+function recoverInterruptedJobs() {
+  try {
+    stmtMarkJobsInterrupted.run(Date.now());
+    stmtPruneOldJobs.run(Date.now() - 7 * 24 * 3600 * 1000);
+  } catch {}
+}
 
 function tokenizeCommand(raw) {
   const argv = [];
@@ -55,11 +82,17 @@ function startJob({ userId, workspaceRoot, command, args, workdir, timeout, pty 
   };
   jobs.set(id, job);
   pruneJobs();
+  persistJob(job, true);
   const usePty = usePtyFor({ pty });
   const env = { PATH: process.env.PATH || "", NODE_NO_WARNINGS: "1" };
   if (usePty) env.TERM = "xterm-256color";
   const append = (d) => {
     job.output = (job.output + (usePty ? stripAnsi(d) : d)).slice(-OUTPUT_CAP);
+    /* Ghi theo dòng: lệnh chỉ in một dòng rồi treo mà máy chủ chết giữa
+       chừng vẫn còn output đã lưu; dữ liệu không kết thúc dòng thì ghi
+       giãn nhịp như cũ để khỏi ghi DB liên tục. */
+    if (String(d).includes("\n")) persistJob(job, true);
+    else persistJob(job);
   };
   let proc;
   try {
@@ -68,11 +101,12 @@ function startJob({ userId, workspaceRoot, command, args, workdir, timeout, pty 
     job.status = "failed";
     job.output = `Lỗi chạy lệnh: ${e.message}`;
     job.endedAt = Date.now();
+    persistJob(job, true);
     return publicJob(job);
   }
   job.child = proc;
   proc.done.then(({ code, signal }) => {
-    if (job.status === "killed") { job.endedAt = job.endedAt || Date.now(); job.child = null; return; }
+    if (job.status === "killed") { job.endedAt = job.endedAt || Date.now(); job.child = null; persistJob(job, true); return; }
     job.status = code === 0 ? "completed" : "failed";
     job.exitCode = code;
     if (signal && job.status === "failed" && !job.output.includes("signal")) {
@@ -80,6 +114,7 @@ function startJob({ userId, workspaceRoot, command, args, workdir, timeout, pty 
     }
     job.endedAt = Date.now();
     job.child = null;
+    persistJob(job, true);
   });
   return publicJob(job);
 }
@@ -99,9 +134,29 @@ function publicJob(job) {
 
 function getJob(id, userId) {
   const job = jobs.get(String(id || ""));
-  if (!job) return null;
-  if (userId != null && job.userId !== Number(userId)) return null;
-  return job;
+  if (job) {
+    if (userId != null && job.userId !== Number(userId)) return null;
+    return job;
+  }
+  /* Job của tiến trình máy chủ trước đã chết: tra bản ghi đã lưu, lệnh
+     chưa chạy xong được báo interrupted thay vì "không tìm thấy". */
+  try {
+    const row = stmtGetJobRow.get(String(id || ""));
+    if (!row) return null;
+    if (userId != null && row.user_id !== Number(userId)) return null;
+    return {
+      id: row.id,
+      userId: row.user_id,
+      workspaceRoot: row.workspace || "",
+      commandLine: row.command_line || "",
+      status: row.status === "running" ? "interrupted" : row.status,
+      output: row.output || "",
+      exitCode: row.exit_code ?? null,
+      startedAt: row.started_at,
+      endedAt: row.ended_at ?? null,
+      child: null,
+    };
+  } catch { return null; }
 }
 
 function killJob(id, userId) {
@@ -110,6 +165,7 @@ function killJob(id, userId) {
   if (job.status !== "running" || !job.child) return publicJob(job);
   job.status = "killed";
   job.endedAt = Date.now();
+  persistJob(job, true);
   try { job.child.kill("SIGTERM"); } catch {}
   const killer = setTimeout(() => { try { job.child?.kill("SIGKILL"); } catch {} }, 3000);
   killer.unref?.();
@@ -124,4 +180,4 @@ function writeJobInput(id, userId, data) {
   return publicJob(job);
 }
 
-export { startJob, getJob, killJob, writeJobInput, publicJob, tokenizeCommand };
+export { startJob, getJob, killJob, writeJobInput, publicJob, tokenizeCommand, recoverInterruptedJobs };

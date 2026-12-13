@@ -193,9 +193,6 @@
   .fixed {
     position: fixed;
   }
-  .relative {
-    position: relative;
-  }
   .static {
     position: static;
   }
@@ -570,6 +567,33 @@
     border-width: 0px;
     background-color: var(--color-white);
     height: 46vh;
+  }
+  .browser-shot {
+    display: block;
+    width: 100%;
+    cursor: pointer;
+    background-color: var(--color-white);
+    max-height: 52vh;
+    object-fit: contain;
+  }
+  .browser-meta {
+    padding-inline: calc(var(--spacing) * 2.5);
+    padding-block: calc(var(--spacing) * 1.5);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .browser-snapshot {
+    margin: 0px;
+    border-top-style: var(--tw-border-style);
+    border-top-width: 1px;
+    border-color: var(--border);
+    padding-inline: calc(var(--spacing) * 2.5);
+    padding-block: calc(var(--spacing) * 2);
+    font-size: 12px;
+    overflow-wrap: break-word;
+    white-space: pre-wrap;
+    max-height: 30vh;
+    overflow: auto;
   }
   .preview-comment {
     display: flex;

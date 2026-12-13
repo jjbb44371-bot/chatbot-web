@@ -35,9 +35,13 @@
   versions 2.0.0–2.2.0 are banned because they leaked custom headers and
   request bodies on cross-origin redirects; the lockfile pins the exact
   tested tree) used ONLY for the MCP client in
-  `coding-agent/src/services/mcp-client.js` (MCP OAuth `authProvider` is
-  deliberately deferred until a real OAuth server needs connecting; static
-  headers via `env:` references are the norm); plus small pure-JS libraries
+  `coding-agent/src/services/mcp-client.js` (OAuth is implemented opt-in per
+  server via `oauth: {clientId?, clientSecret?, scope?, redirectPort?}` in
+  `mcp.json` — `FileOAuthProvider` in `mcp-oauth.js` persists client/token/
+  PKCE state per issuer under `coding-agent/data/mcp-oauth/` (0600), the
+  SDK handles discovery/dynamic registration/refresh, and a loopback
+  callback listener completes `finishAuth`; servers without it keep static
+  `env:` headers); plus small pure-JS libraries
   inside individual tools — `diff` (edit/patch previews), `picomatch`
   (glob/grep include patterns), `gray-matter` (skill/command frontmatter),
   `htmlparser2` (webfetch HTML→markdown), `pdfjs-dist` (PDF text, lazily
@@ -90,6 +94,10 @@
   restarting.
 - Verify code correctness with `npm run check` — this does not require
   running the server. A live test uses the default `npm run dev` server.
+  `npm run test:unit` runs the full unit suite (381 tests) and
+  `npm run test:integration` the mock-provider integration suite; CI
+  (`.github/workflows/check.yml`) runs check + `npm run build` with dist
+  artifact assertions + both suites + a post-build boot smoke test.
 
 ## 3. Mandatory Message Flow (Do Not Break)
 
@@ -159,7 +167,18 @@ Browser → Node.js server (POST /api/chat/stream) → NVIDIA model → SSE stre
   chars of `[A-Za-z0-9_.-]`; password 8–128 chars, not equal to the
   username) are enforced **on both client and server** — the server is
   the source of truth, so calling the API directly cannot bypass them.
-  Passwords are hashed with scrypt; auth uses bearer tokens.
+  Passwords are hashed with scrypt; auth uses bearer tokens. Hardening:
+  login is locked for 15 minutes after 5 failures within 10 minutes
+  (per username+IP, attempts persisted in `auth_login_attempts`, dummy
+  scrypt compare for unknown usernames); tokens are 32 random bytes with
+  30-day expiry but **only their SHA-256 hash is stored** (legacy plaintext
+  tokens are upgraded on first use), capped at 10 active sessions per user
+  with last-used tracking; `GET /api/auth/tokens`, `DELETE
+  /api/auth/tokens/:id`, `POST /api/auth/logout-all`, and
+  `POST /api/auth/change-password` (revokes other sessions) manage the
+  lifecycle; a global Nest rate-limit guard throttles sensitive endpoints
+  (login/register, model probing, chat/coding streams, shell, btw/compact,
+  OAuth start) with `429 rate_limited`.
   Deep-thinking mode is account-only: the server ignores guests'
   `deepThink` requests, while authenticated users get a larger token
   budget, a deep-reasoning instruction appended after the guardrails,
@@ -315,7 +334,16 @@ Aim for a clean, familiar ChatGPT-like feel. No filler text.
   tools declared in `mcp.json` (stdio or Streamable HTTP transport). All of
   them pass through the permission gate in
   `coding-agent/src/agent/permissions.js`; `generate_image` is deliberately
-  not implemented.
+  not implemented. Background jobs persist their records (command, output,
+  status) in `coding.db`: after a server restart a job that was running is
+  reported as `interrupted` (its child process is gone — the record is
+  recovered, execution is not resumed). The browser tools have a visual
+  handover panel on the Code page (live screenshot polling, click/type/key/
+  scroll injection on the agent's own page via CDP, text snapshot for h5i):
+  control is exclusive per page, sensitive password/OTP inputs detected in
+  a snapshot auto-hand over control to the user, and while the user holds
+  control `browser_act` refuses with instructions to wait; typed secrets
+  are never echoed into results or logs.
 - **Permissions — the user's three modes:** (1) *Ask first* — every file
   edit/command stops for per-action approval; (2) *Auto with blocks* —
   automatic inside the workspace plus a check-command allowlist, anything
@@ -429,14 +457,24 @@ now a **Nest.js 11 + TypeScript** application on the Express adapter:
   `/api/coding/preview/:port{/*rest}` — Express 5/path-to-regexp v8
   syntax), and `StaticModule` (catch-all `/*splat` + root, serving `public/`
   through the extracted `serveStatic` and 404 JSON for everything else).
-- Controllers are thin `@Req/@Res` passthrough delegations to services;
-  services call the extracted handlers in `src/handlers/*.js` (verbatim
-  from the old monolith) through `LegacyCoreService`, which restores
+- Migration status: the **Auth** and **Chat settings/sessions** business
+  logic now lives directly in Nest TypeScript services (`AuthService`
+  includes login lockout/token lifecycle; `ChatService` covers health/
+  settings/sessions) using the legacy DB/auth primitives — their old
+  handler files are deleted. Still bridged through `LegacyCoreService`
+  to verbatim-extracted handlers in `src/handlers/*.js`: the coding
+  domain (`coding.js`), the chatbot SSE stream (`chat-stream.js`), and
+  static file serving (`static-files.js`). `LegacyCoreService` restores
   `req.url = req.originalUrl` before delegating (Express strips the mount
   prefix from `req.url`; handlers and the preview proxy parse the full
-  URL). `AuthGuard` validates the bearer token via the legacy auth module
-  and runs before protected handlers (which still re-check, as before).
-  SSE endpoints keep writing to the raw response exactly as before.
+  URL). `AuthGuard` validates the bearer token (hashed at rest) via the
+  legacy auth module and runs before protected handlers (which still
+  re-check, as before); the global `RateLimitGuard` (APP_GUARD) applies
+  `@Throttle` metadata per route. SSE endpoints keep writing to the raw
+  response exactly as before. The `execute` sandbox runner creates its
+  `tools.*` wrappers inside the vm realm (host constructors unreachable)
+  and the child spawns with `--disable-proto=delete`; shell/background
+  children inherit only `PATH`.
 - Toolchain on this phone: `typescript` is invoked as
   `node node_modules/typescript/bin/tsc` (the `.bin` symlinks cannot be
   created on FUSE storage); `npm run check` includes `tsc --noEmit`.

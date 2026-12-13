@@ -41,4 +41,16 @@ export class LegacyCoreService {
     const mod = await this.load("src/auth.js");
     return mod.getAuthUser(req);
   }
+
+  /* Đọc thân JSON bằng dụng cụ của lõi cũ (giới hạn dung lượng riêng của
+     từng tuyến vẫn áp dụng trong handler lõi; bodyParser của Nest tắt). */
+  async readJson(req: any): Promise<any> {
+    const mod = await this.load("src/http-util.js");
+    return mod.readJson(req);
+  }
+
+  async readBody(req: any, maxBytes?: number): Promise<any> {
+    const mod = await this.load("src/http-util.js");
+    return maxBytes === undefined ? mod.readBody(req) : mod.readBody(req, maxBytes);
+  }
 }

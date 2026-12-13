@@ -5,8 +5,9 @@ on:
   pull_request:
 
 jobs:
-  npm-run-check:
+  check:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -15,5 +16,38 @@ jobs:
           cache: npm
       - name: Cài phụ thuộc
         run: npm ci
-      - name: Kiểm tra cú pháp (npm run check)
+      - name: Kiểm tra cú pháp và kiểu (npm run check)
         run: npm run check
+      - name: Dựng máy chủ Nest.js và kiểm tra đầu ra dist/
+        run: |
+          npm run build
+          test -f dist/main.js
+          test -f dist/app.module.js
+          test -f dist/modules/coding/coding.controller.js
+          grep -q '"type":"commonjs"' dist/package.json
+          node --check dist/main.js
+      - name: Chạy toàn bộ unit test
+        run: npm run test:unit
+      - name: Chạy integration test với mock provider
+        run: npm run test:integration
+      - name: Kiểm tra khởi động máy chủ sau build
+        env:
+          PORT: "18080"
+          HOST: "127.0.0.1"
+          NVIDIA_API_KEY: "ci-smoke-key"
+          LIGHTPANDA_BIN: ""
+        run: |
+          node dist/main.js > /tmp/server-smoke.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fs http://127.0.0.1:18080/api/health > /tmp/health.json 2>/dev/null; then
+              echo "Máy chủ khởi động OK:"
+              cat /tmp/health.json
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Máy chủ không khởi động được trong 120 giây. Log:"
+          cat /tmp/server-smoke.log
+          exit 1

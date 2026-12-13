@@ -85,6 +85,7 @@
     <main class="chat-pane">
       <div class="chat-head">
         <button id="sessionsToggleBtn" class="btn btn-ghost btn-sm" type="button" aria-expanded="true">☰ Phiên làm việc</button>
+        <button id="openBrowserPanelBtn" class="btn btn-ghost btn-sm" type="button">🌐 Trình duyệt</button>
         <span id="currentSessionLabel" class="s-meta"></span>
       </div>
       <div id="fileActivityBar" class="file-activity" style="display:none"><span class="fa-dot"></span><span id="fileActivityText"></span></div>
@@ -106,6 +107,28 @@
           <button id="previewSendBtn" class="btn btn-primary btn-sm" type="button">Gửi cho agent</button>
           <button id="previewCancelPickBtn" class="btn btn-ghost btn-sm" type="button">Huỷ</button>
         </div>
+      </section>
+      <section id="browserPanel" class="preview-panel card" style="display:none">
+        <div class="preview-head">
+          <strong>Trình duyệt của Agent</strong>
+          <span id="browserStatus" class="s-meta">Chưa có trang nào đang mở</span>
+          <span class="composer-spacer"></span>
+          <button id="browserRefreshBtn" class="btn btn-ghost btn-sm" type="button">Làm mới</button>
+          <button id="browserTakeBtn" class="btn btn-primary btn-sm" type="button">🙋 Tôi điều khiển</button>
+          <button id="browserReleaseBtn" class="btn btn-ghost btn-sm" type="button" style="display:none">Trả quyền cho Agent</button>
+          <button id="browserClosePanelBtn" class="btn btn-ghost btn-sm" type="button">Đóng</button>
+        </div>
+        <div id="browserMeta" class="browser-meta"></div>
+        <img id="browserShot" class="browser-shot" alt="Ảnh trực tiếp trang web Agent đang điều khiển" style="display:none">
+        <div id="browserUnsupported" class="browser-meta" style="display:none">Nhân trình duyệt này không có ảnh trực tiếp — bên dưới là cấu trúc trang (snapshot) hiện tại.</div>
+        <pre id="browserSnapshotText" class="browser-snapshot" style="display:none"></pre>
+        <div class="preview-comment">
+          <input id="browserTypeInput" type="text" placeholder="Khi bạn đang điều khiển: gõ chữ rồi Enter để gửi vào trang (kể cả mật khẩu/OTP)…">
+          <button id="browserTypeSendBtn" class="btn btn-primary btn-sm" type="button">Gửi chữ</button>
+          <button id="browserEnterBtn" class="btn btn-ghost btn-sm" type="button">↵ Enter</button>
+          <button id="browserScrollBtn" class="btn btn-ghost btn-sm" type="button">Cuộn xuống</button>
+        </div>
+        <div class="browser-meta">Bấm vào ảnh để nhấp chuột tại vị trí đó. Khi bạn giữ quyền điều khiển, Agent sẽ dừng thao tác trên trang này cho đến khi bạn bấm "Trả quyền cho Agent".</div>
       </section>
       <div id="filePalette" class="command-palette" style="display:none"></div>
       <div id="commandPalette" class="command-palette" style="display:none"></div>
@@ -142,5 +165,6 @@
 <script src="js/code/16-slash-commands.js"></script>
 <script src="js/code/17-file-attach.js"></script>
 <script src="js/code/18-startup.js"></script>
+<script src="js/code/19-browser-panel.js"></script>
 </body>
 </html>

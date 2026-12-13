@@ -100,6 +100,9 @@
   .preview-head .s-meta { @apply flex-1 min-w-0; }
   .preview-pick-on { @apply bg-brand! text-white!; }
   .preview-frame { @apply w-full block border-0 bg-white; height: 46vh; }
+  .browser-shot { @apply w-full block bg-white cursor-pointer; max-height: 52vh; object-fit: contain; }
+  .browser-meta { @apply px-2.5 py-1.5 text-[12px] text-muted; }
+  .browser-snapshot { @apply m-0 px-2.5 py-2 text-[12px] whitespace-pre-wrap break-words border-t border-line; max-height: 30vh; overflow: auto; }
   .preview-comment { @apply flex items-center gap-2 px-2.5 py-2 border-t border-line flex-wrap; }
   .preview-chip {
     @apply font-mono text-xs bg-panel2 border border-brand rounded-full px-2.5 py-1 max-w-full truncate;

@@ -22,11 +22,23 @@ db.exec(`
     created_at    TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS auth_tokens (
-    token      TEXT PRIMARY KEY,
-    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    created_at TEXT NOT NULL,
-    expires_at TEXT NOT NULL
+    token       TEXT PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at  TEXT NOT NULL,
+    expires_at  TEXT NOT NULL,
+    last_used_at TEXT,
+    ip          TEXT NOT NULL DEFAULT '',
+    user_agent  TEXT NOT NULL DEFAULT ''
   );
+  CREATE TABLE IF NOT EXISTS auth_login_attempts (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    bucket     TEXT NOT NULL,
+    username   TEXT NOT NULL DEFAULT '',
+    ip         TEXT NOT NULL DEFAULT '',
+    success    INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_login_attempts_bucket ON auth_login_attempts(bucket, created_at);
   CREATE TABLE IF NOT EXISTS sessions (
     id         TEXT PRIMARY KEY,
     user_id    INTEGER REFERENCES users(id) ON DELETE CASCADE,
@@ -62,6 +74,14 @@ db.exec(`
 /* Migration cho DB cũ (chưa có cột user_id trong sessions) */
 if (!db.prepare("PRAGMA table_info(sessions)").all().some((c) => c.name === "user_id"))
   db.exec("ALTER TABLE sessions ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE CASCADE");
+/* Migration vòng đời token: cột lần dùng gần nhất / IP / user-agent */
+for (const [col, ddl] of [
+  ["last_used_at", "ALTER TABLE auth_tokens ADD COLUMN last_used_at TEXT"],
+  ["ip", "ALTER TABLE auth_tokens ADD COLUMN ip TEXT NOT NULL DEFAULT ''"],
+  ["user_agent", "ALTER TABLE auth_tokens ADD COLUMN user_agent TEXT NOT NULL DEFAULT ''"],
+]) {
+  if (!db.prepare("PRAGMA table_info(auth_tokens)").all().some((c) => c.name === col)) db.exec(ddl);
+}
 
 export const DEFAULT_SETTINGS = {
   model: "minimaxai/minimax-m3.1-flash",
@@ -191,8 +211,28 @@ export function sanitizeClientHistory(raw) {
 export const stmtCreateUser = db.prepare("INSERT INTO users(username,password_hash,created_at) VALUES(?,?,?)");
 export const stmtGetUserByName = db.prepare("SELECT * FROM users WHERE username = ?");
 export const stmtGetUserById = db.prepare("SELECT * FROM users WHERE id = ?");
-export const stmtInsertToken = db.prepare("INSERT INTO auth_tokens(token,user_id,created_at,expires_at) VALUES(?,?,?,?)");
+export const stmtInsertToken = db.prepare(
+  "INSERT INTO auth_tokens(token,user_id,created_at,expires_at,ip,user_agent) VALUES(?,?,?,?,?,?)"
+);
 export const stmtGetTokenUser = db.prepare(
-  "SELECT u.id, u.username, t.expires_at FROM auth_tokens t JOIN users u ON u.id = t.user_id WHERE t.token = ?"
+  "SELECT u.id, u.username, t.token AS stored_token, t.expires_at, t.last_used_at FROM auth_tokens t JOIN users u ON u.id = t.user_id WHERE t.token = ?"
 );
 export const stmtDeleteToken = db.prepare("DELETE FROM auth_tokens WHERE token = ?");
+export const stmtUpdateTokenHash = db.prepare("UPDATE auth_tokens SET token = ? WHERE token = ?");
+export const stmtTouchToken = db.prepare("UPDATE auth_tokens SET last_used_at = ? WHERE token = ?");
+export const stmtPruneExpiredTokens = db.prepare("DELETE FROM auth_tokens WHERE expires_at <= ?");
+export const stmtListUserTokens = db.prepare(
+  "SELECT token, created_at, expires_at, last_used_at, ip, user_agent FROM auth_tokens WHERE user_id = ? ORDER BY created_at DESC"
+);
+export const stmtDeleteUserToken = db.prepare("DELETE FROM auth_tokens WHERE token = ? AND user_id = ?");
+export const stmtDeleteOtherUserTokens = db.prepare("DELETE FROM auth_tokens WHERE user_id = ? AND token != ?");
+export const stmtUpdateUserPassword = db.prepare("UPDATE users SET password_hash = ? WHERE id = ?");
+export const stmtInsertLoginAttempt = db.prepare(
+  "INSERT INTO auth_login_attempts(bucket,username,ip,success,created_at) VALUES(?,?,?,?,?)"
+);
+export const stmtRecentLoginFailures = db.prepare(
+  "SELECT created_at FROM auth_login_attempts WHERE bucket = ? AND success = 0 AND created_at >= ? ORDER BY created_at DESC"
+);
+export const stmtClearLoginAttempts = db.prepare("DELETE FROM auth_login_attempts WHERE bucket = ?");
+export const stmtPruneLoginAttempts = db.prepare("DELETE FROM auth_login_attempts WHERE created_at < ?");
+export const stmtDeleteLoginAttemptsByUsername = db.prepare("DELETE FROM auth_login_attempts WHERE username = ?");

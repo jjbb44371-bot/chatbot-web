@@ -66,7 +66,7 @@ async function executeBridgeCall(name, args, ctx) {
 function runExecuteCode({ code, timeout, emit, signal, profile, permissionMode, workspaceRoot, undoSink }) {
   const timeoutMs = Math.min(300000, Math.max(1000, Math.floor(Number(timeout) || 120000)));
   return new Promise((resolve) => {
-    const child = spawnChild(process.execPath, ["--max-old-space-size=128", EXECUTE_RUNNER_PATH], {
+    const child = spawnChild(process.execPath, ["--max-old-space-size=128", "--disable-proto=delete", EXECUTE_RUNNER_PATH], {
       env: { PATH: process.env.PATH || "", NODE_NO_WARNINGS: "1" },
       stdio: ["pipe", "pipe", "pipe"],
     });

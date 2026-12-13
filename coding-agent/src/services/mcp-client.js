@@ -8,13 +8,18 @@
    Đàm phán phiên bản giao thức mặc định là "auto" (thử bản 2026-07-28 trước,
    lùi về 2025 khi máy chủ không hỗ trợ); từng máy chủ có thể khai
    "versionNegotiation":"pin:2026-07-28" để ép cứng khi kiểm soát cả hai phía.
-   OAuth (authProvider) cố ý chưa triển khai đợt này — chỉ dành cấu trúc
-   {issuer, clientId:"env:...", clientSecret:"env:...", scopes} trong tài liệu.
+   OAuth: khai { oauth: { clientId?, clientSecret?, scope?, redirectPort? } }
+   (hoặc oauth:true) trong mcp.json thì transport HTTP gắn FileOAuthProvider
+   (xem mcp-oauth.js): SDK tự khám phá authorization server, đăng ký động,
+   PKCE và làm mới token; callback cục bộ nhận mã ủy quyền rồi finishAuth.
+   Không khai oauth thì giữ nguyên header tĩnh/env: như trước.
    Kết nối được mở lười và tái sử dụng trong tiến trình; công cụ MCP xuất hiện với tên
    <server>_<tool> và qua cổng quyền của agent ở vòng lặp (server đánh dấu
    trusted thì chạy luôn, các server khác hỏi duyệt ở chế độ ask/auto). */
 import fs from "node:fs";
+import http from "node:http";
 import { fileURLToPath } from "node:url";
+import { createOAuthProvider, parseOAuthCallbackState } from "./mcp-oauth.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 import path from "node:path";
 /* SDK được nạp LƯỜI ở lần kết nối MCP đầu tiên (biến cache bên dưới): nạp lạnh
@@ -39,6 +44,7 @@ function loadSdk() {
 export const CONFIG_PATH = path.join(__dirname, "..", "..", "mcp.json");
 const CONNECT_TIMEOUT_MS = 60000;
 const connections = new Map(); // name -> {cfg, client, status, error, tools:[{name,description,inputSchema}]}
+const oauthProviders = new Map(); // name -> FileOAuthProvider (cho callback server tra theo state)
 let cachedConfig = null;
 let cachedConfigMtime = 0;
 
@@ -113,7 +119,7 @@ async function ensureConnected(cfg) {
     try { await existing.connecting; } catch {}
     return connections.get(cfg.name);
   }
-  const entry = { cfg, client: null, status: "connecting", error: "", era: null, tools: [], connecting: null };
+  const entry = { cfg, client: null, status: "connecting", error: "", era: null, tools: [], connecting: null, authUrl: "", oauthProvider: null };
   connections.set(cfg.name, entry);
   entry.connecting = (async () => {
     const { Client, StreamableHTTPClientTransport, StdioClientTransport } = await loadSdk();
@@ -127,7 +133,13 @@ async function ensureConnected(cfg) {
       try { url = new URL(String(cfg.url || "")); } catch { throw new Error(`URL MCP không hợp lệ: ${cfg.name}`); }
       if (!["http:", "https:"].includes(url.protocol)) throw new Error(`Transport HTTP chỉ hỗ trợ http/https: ${cfg.name}`);
       const headers = resolveHeaders(cfg.headers);
+      const oauthProvider = createOAuthProvider(cfg.name, cfg);
+      if (oauthProvider) {
+        entry.oauthProvider = oauthProvider;
+        oauthProviders.set(cfg.name, oauthProvider);
+      }
       transport = new StreamableHTTPClientTransport(url, {
+        ...(oauthProvider ? { authProvider: oauthProvider } : {}),
         requestInit: Object.keys(headers).length ? { headers } : undefined,
         // Đã xác minh trong .d.ts của bản 2.5.0: redirectPolicy nhận
         // "same-origin" | "follow", mặc định same-origin. Đặt tường minh để
@@ -172,11 +184,18 @@ async function ensureConnected(cfg) {
   try {
     await entry.connecting;
   } catch (e) {
-    entry.status = "error";
-    entry.error = String(e?.message || e).slice(0, 300);
     entry.client = null;
     entry.era = null;
     entry.tools = [];
+    const authUrl = entry.oauthProvider?.lastAuthorizationUrl() || "";
+    if (entry.oauthProvider && (e?.name === "UnauthorizedError" || authUrl)) {
+      entry.status = "auth_required";
+      entry.authUrl = authUrl;
+      entry.error = "Cần ủy quyền OAuth: hãy mở authUrl bằng trình duyệt để cấp quyền cho máy chủ MCP này.";
+    } else {
+      entry.status = "error";
+      entry.error = String(e?.message || e).slice(0, 300);
+    }
   } finally {
     entry.connecting = null;
   }
@@ -263,6 +282,98 @@ export async function callMcpTool(toolName, args) {
   }
 }
 
+/* ===== OAuth: bắt đầu luồng ủy quyền và nhận mã qua callback cục bộ ===== */
+let oauthCallbackServer = null;
+let oauthCallbackPort = 0;
+
+function htmlPage(title, body) {
+  return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${title}</title></head><body style="font-family:sans-serif;padding:2rem"><h1>${title}</h1><p>${body}</p></body></html>`;
+}
+
+async function ensureOAuthCallbackServer(port) {
+  if (oauthCallbackServer && oauthCallbackPort === port) return oauthCallbackServer;
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url || "/", "http://127.0.0.1");
+      if (url.pathname !== "/callback") { res.writeHead(404); return res.end("Not found"); }
+      const code = url.searchParams.get("code") || "";
+      const state = url.searchParams.get("state") || "";
+      const error = url.searchParams.get("error") || "";
+      const parsed = parseOAuthCallbackState(state);
+      const provider = parsed ? oauthProviders.get(parsed.server) : null;
+      if (error || !code || !provider || state !== provider.peekState()) {
+        res.writeHead(400, { "Content-Type": "text/html; charset=utf-8" });
+        return res.end(htmlPage("Ủy quyền MCP thất bại", "Mã ủy quyền không hợp lệ hoặc đã hết hiệu lực. Hãy quay lại trang Code và thử lại."));
+      }
+      const entry = await completeOAuth(parsed.server, code);
+      if (entry && entry.status === "connected") {
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        return res.end(htmlPage("Ủy quyền MCP thành công", "Bạn có thể quay lại trang Code và tiếp tục làm việc."));
+      }
+      res.writeHead(502, { "Content-Type": "text/html; charset=utf-8" });
+      return res.end(htmlPage("Ủy quyền MCP chưa hoàn tất", `Trạng thái kết nối: ${entry?.status || "?"}. ${entry?.error || ""}`));
+    } catch (e) {
+      res.writeHead(500, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(htmlPage("Ủy quyền MCP thất bại", String(e?.message || e).slice(0, 200)));
+    }
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", resolve);
+  });
+  oauthCallbackServer = server;
+  oauthCallbackPort = port;
+  return server;
+}
+
+/* Đổi mã ủy quyền lấy token (transport.finishAuth qua SDK), xoá kết nối
+   cũ và kết nối lại bằng token vừa lưu. */
+export async function completeOAuth(serverName, code) {
+  const { servers } = loadConfig();
+  const cfg = servers.find((s) => s.name === String(serverName || ""));
+  if (!cfg) throw new Error(`Không tìm thấy máy chủ MCP ${serverName}`);
+  let provider = oauthProviders.get(cfg.name);
+  if (!provider) {
+    provider = createOAuthProvider(cfg.name, cfg);
+    if (!provider) throw new Error(`Máy chủ MCP ${cfg.name} chưa bật OAuth`);
+    oauthProviders.set(cfg.name, provider);
+  }
+  const { StreamableHTTPClientTransport } = await loadSdk();
+  const url = new URL(String(cfg.url || ""));
+  const transport = new StreamableHTTPClientTransport(url, {
+    authProvider: provider,
+    redirectPolicy: "same-origin",
+  });
+  await Promise.race([
+    transport.finishAuth(String(code || "")),
+    new Promise((_, reject) => setTimeout(() => reject(new Error("Đổi mã OAuth quá thời gian")), CONNECT_TIMEOUT_MS)),
+  ]);
+  try { await transport.close(); } catch {}
+  connections.delete(cfg.name);
+  return ensureConnected(cfg);
+}
+
+/* Bắt đầu (hoặc nối tiếp) luồng OAuth: đảm bảo callback server đang nghe,
+   thử kết nối để SDK phát sinh authorizationUrl, trả URL đó cho giao
+   diện/chủ máy chủ mở bằng trình duyệt. */
+export async function startOAuth(serverName) {
+  const { servers } = loadConfig();
+  const cfg = servers.find((s) => s.name === String(serverName || ""));
+  if (!cfg) return { ok: false, status: "not_found", authorizationUrl: "", error: `Không tìm thấy máy chủ MCP ${serverName}` };
+  const provider = createOAuthProvider(cfg.name, cfg);
+  if (!provider) return { ok: false, status: "oauth_disabled", authorizationUrl: "", error: "Máy chủ này chưa bật oauth trong mcp.json" };
+  oauthProviders.set(cfg.name, provider);
+  try { await ensureOAuthCallbackServer(provider.cfg.redirectPort); }
+  catch (e) { return { ok: false, status: "callback_error", authorizationUrl: "", error: String(e?.message || e) }; }
+  const entry = await ensureConnected(cfg);
+  return {
+    ok: entry.status === "connected",
+    status: entry.status,
+    authorizationUrl: entry.authUrl || provider.lastAuthorizationUrl() || "",
+    error: entry.error || "",
+  };
+}
+
 export async function getStatusDetailed() {
   const { servers } = loadConfig();
   const out = [];
@@ -279,6 +390,8 @@ export async function getStatusDetailed() {
       trusted: cfg.trusted === true,
       status: entry.status,
       error: entry.error || "",
+      oauth: !!createOAuthProvider(cfg.name, cfg),
+      authUrl: entry.authUrl || entry.oauthProvider?.lastAuthorizationUrl() || "",
       tools: entry.tools.map((t) => t.name),
     });
   }

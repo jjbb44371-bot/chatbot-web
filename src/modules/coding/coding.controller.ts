@@ -3,10 +3,14 @@ import {
 } from "@nestjs/common";
 import { CodingService } from "./coding.service";
 import { AuthGuard } from "../../common/auth.guard";
+import { Throttle } from "../../common/rate-limit.guard";
 
-/* Trang Code + API tổng quan của coding agent — prefix api/coding. */
+/* Trang Code + API tổng quan của coding agent — prefix api/coding.
+   Mọi tuyến đều qua AuthGuard; trần tốc độ chung theo người dùng,
+   các tuyến tốn kém gọi model/lệnh hẹp hơn ở từng phương thức. */
 @Controller("api/coding")
 @UseGuards(AuthGuard)
+@Throttle({ limit: 120, windowMs: 60_000, keyBy: "user" })
 export class CodingController {
   constructor(private readonly codingService: CodingService) {}
 
@@ -26,10 +30,17 @@ export class CodingController {
   chatStream(@Req() req: any, @Res() res: any) { return this.codingService.chatStream(req, res); }
 
   @Post("btw")
+  @Throttle({ limit: 10, windowMs: 60_000, keyBy: "user" })
   btw(@Req() req: any, @Res() res: any) { return this.codingService.btw(req, res); }
 
   @Get("mcp/status")
   mcpStatus(@Req() req: any, @Res() res: any) { return this.codingService.mcpStatus(req, res); }
+
+  @Post("mcp/oauth/:name/start")
+  @Throttle({ limit: 5, windowMs: 60_000, keyBy: "user" })
+  mcpOAuthStart(@Req() req: any, @Res() res: any, @Param("name") name: string) {
+    return this.codingService.mcpOAuthStart(req, res, name);
+  }
 
   // --- Phiên làm việc ---
   @Get("sessions")
@@ -56,6 +67,7 @@ export class CodingController {
   }
 
   @Post("sessions/:id/compact")
+  @Throttle({ limit: 5, windowMs: 60_000, keyBy: "user" })
   compact(@Req() req: any, @Res() res: any, @Param("id") id: string) {
     return this.codingService.compact(req, res, id);
   }
@@ -124,7 +136,23 @@ export class CodingController {
   readFile(@Req() req: any, @Res() res: any) { return this.codingService.readFile(req, res); }
 
   @Post("commands/shell")
+  @Throttle({ limit: 30, windowMs: 60_000, keyBy: "user" })
   shellCommand(@Req() req: any, @Res() res: any) { return this.codingService.shellCommand(req, res); }
+
+  // --- Bảng Trình duyệt: xem trực tiếp + bàn giao quyền điều khiển ---
+  @Get("browser/pages")
+  browserPages(@Req() req: any, @Res() res: any) { return this.codingService.browserPages(req, res); }
+
+  @Get("browser/screenshot")
+  @Throttle({ limit: 300, windowMs: 60_000, keyBy: "user" })
+  browserScreenshot(@Req() req: any, @Res() res: any) { return this.codingService.browserScreenshot(req, res); }
+
+  @Post("browser/control")
+  browserControl(@Req() req: any, @Res() res: any) { return this.codingService.browserControl(req, res); }
+
+  @Post("browser/input")
+  @Throttle({ limit: 120, windowMs: 60_000, keyBy: "user" })
+  browserInput(@Req() req: any, @Res() res: any) { return this.codingService.browserInput(req, res); }
 }
 
 /* Proxy xem trước Bolt-style: như trước đây, tuyến này không qua guard

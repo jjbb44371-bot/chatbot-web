@@ -21,18 +21,6 @@ function bridgeCall(name, args) {
     send({ type: "call", id, name, args: args || {} });
   });
 }
-const tools = {
-  read: (a) => bridgeCall("read", a),
-  glob: (a) => bridgeCall("glob", a),
-  grep: (a) => bridgeCall("grep", a),
-  edit: (a) => bridgeCall("edit", a),
-  write: (a) => bridgeCall("write", a),
-  patch: (a) => bridgeCall("patch", a),
-  shell: (a) => bridgeCall("shell", a),
-  websearch: (a) => bridgeCall("websearch", a),
-  webfetch: (a) => bridgeCall("webfetch", a),
-};
-
 function serialize(value) {
   if (value === undefined) return null;
   try {
@@ -44,15 +32,30 @@ function serialize(value) {
 }
 
 async function runUserCode(code) {
+  /* Các hàm tools.* và console được TẠO bên trong realm của vm (khép kín
+     nhận hàm cầu nối của host qua tham số của script khởi tạo, rồi xoá
+     khỏi global). Nhờ vậy tools.read.constructor là Function của realm
+     vm — bị codeGeneration{strings:false} chặn — thay vì Function của
+     host vốn mở đường thoát sandbox tới process của tiến trình cha. */
   const sandbox = {
-    tools,
-    console: {
-      log: (...a) => logs.push(a.map((x) => typeof x === "string" ? x : serialize(x)).join(" ").slice(0, 500)),
-    },
+    __bridge: (name, args) => bridgeCall(name, args),
+    __log: (parts) => logs.push(
+      parts.map((x) => typeof x === "string" ? x : serialize(x)).join(" ").slice(0, 500)),
   };
   const ctx = vm.createContext(sandbox, { codeGeneration: { strings: false, wasm: false } });
+  vm.runInContext(`(function (bridge, log) {
+    const call = (name) => (a) => bridge(name, a || {});
+    globalThis.tools = {
+      read: call("read"), glob: call("glob"), grep: call("grep"),
+      edit: call("edit"), write: call("write"), patch: call("patch"),
+      shell: call("shell"), websearch: call("websearch"), webfetch: call("webfetch"),
+    };
+    globalThis.console = { log: (...a) => log(a) };
+  })(__bridge, __log)`, ctx);
+  delete sandbox.__bridge;
+  delete sandbox.__log;
   const fn = vm.runInContext(`(async (tools) => {\n${code}\n})`, ctx);
-  return await fn(tools);
+  return await fn(sandbox.tools);
 }
 
 const rl = readline.createInterface({ input: process.stdin, terminal: false });

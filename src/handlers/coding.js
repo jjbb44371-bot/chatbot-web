@@ -17,6 +17,7 @@ import * as backgroundJobs from "../../coding-agent/src/services/background-jobs
 import * as mcpClient from "../../coding-agent/src/services/mcp-client.js";
 import * as providersSvc from "../../coding-agent/src/services/providers.js";
 import * as codingSkills from "../../coding-agent/src/services/skills.js";
+import * as browserSvc from "../../coding-agent/src/services/browser.js";
 import { DB_PATH, stmtGetSession, stmtInsertAttachment, stmtTouchSession, stmtGetUserByName, stmtCreateUser, stmtGetUserById, stmtDeleteToken, getSettings, saveSettings, createSession, listSessions, getSession, addMessage, deleteSession, recentHistory, sanitizeClientHistory } from "../db.js";
 import { validUsername, validPassword, hashPassword, verifyPassword, createAuthToken, getAuthUser, publicUser } from "../auth.js";
 import { sendJson, cors, readBody, readJson, nowIso } from "../http-util.js";
@@ -483,9 +484,11 @@ export async function handleCodingUndoRedo(req, res, sidParam, actionParam) {
     if (e.payload?.action === "undo") undone.add(snapId);
     else if (e.payload?.action === "redo") undone.delete(snapId);
   }
+  /* Undo: bản chụp mới nhất chưa bị undo. Redo: bản chụp bị undo SỚM nhất
+     (làm lại theo đúng thứ tự thời gian, không nhảy cóc tới bản cuối). */
   const target = action === "undo"
     ? [...snapshots].reverse().find((e) => !undone.has(e.id))
-    : [...snapshots].reverse().find((e) => undone.has(e.id));
+    : snapshots.find((e) => undone.has(e.id));
   if (!target) return sendJson(res, 200, { status: "nothing", detail: action === "undo" ? "Không có lượt sửa nào để hoàn tác trong phiên này." : "Không có lượt nào vừa hoàn tác để làm lại." });
   const restored = [];
   for (const f of target.payload.files) {
@@ -606,4 +609,58 @@ export async function handleCodingMcpStatus(req, res) {
 export async function handleCodingPreview(req, res, port, rest) {
   const match = [undefined, String(port), rest ? "/" + String(rest).replace(/^\/+/, "") : undefined];
   return await handlePreviewProxy(req, res, match, { sendJson, readBody });
+}
+
+export async function handleMcpOAuthStart(req, res, serverName) {
+  const authUser = getAuthUser(req);
+  if (!authUser) return sendJson(res, 401, { code: "auth_required", detail: "Tính năng này chỉ dành cho tài khoản đã đăng nhập" });
+  try {
+    const r = await mcpClient.startOAuth(String(serverName || ""));
+    return sendJson(res, 200, r);
+  } catch (e) {
+    return sendJson(res, 502, { detail: "Chưa bắt đầu được ủy quyền OAuth lúc này" });
+  }
+}
+
+/* ===== Bảng Trình duyệt: xem trực tiếp + bàn giao quyền điều khiển ===== */
+export async function handleBrowserPages(req, res) {
+  const authUser = getAuthUser(req);
+  if (!authUser) return sendJson(res, 401, { code: "auth_required", detail: "Tính năng này chỉ dành cho tài khoản đã đăng nhập" });
+  return sendJson(res, 200, { pages: browserSvc.listBrowserPages() });
+}
+
+export async function handleBrowserScreenshot(req, res) {
+  const authUser = getAuthUser(req);
+  if (!authUser) return sendJson(res, 401, { code: "auth_required", detail: "Tính năng này chỉ dành cho tài khoản đã đăng nhập" });
+  const pageId = String(new URL(req.url, "http://localhost").searchParams.get("pageId") || "");
+  try {
+    const shot = await browserSvc.browserScreenshotData(pageId);
+    return sendJson(res, 200, shot);
+  } catch (e) {
+    return sendJson(res, 404, { detail: String(e?.message || e).slice(0, 300) });
+  }
+}
+
+export async function handleBrowserControl(req, res) {
+  const authUser = getAuthUser(req);
+  if (!authUser) return sendJson(res, 401, { code: "auth_required", detail: "Tính năng này chỉ dành cho tài khoản đã đăng nhập" });
+  const b = await readJson(req);
+  try {
+    const r = browserSvc.setBrowserControl(String(b.pageId || ""), b.action === "take" ? "user" : "agent");
+    return sendJson(res, 200, { ok: true, ...r });
+  } catch (e) {
+    return sendJson(res, 404, { detail: String(e?.message || e).slice(0, 300) });
+  }
+}
+
+export async function handleBrowserInput(req, res) {
+  const authUser = getAuthUser(req);
+  if (!authUser) return sendJson(res, 401, { code: "auth_required", detail: "Tính năng này chỉ dành cho tài khoản đã đăng nhập" });
+  const b = await readJson(req);
+  try {
+    const r = await browserSvc.browserUserInput(b);
+    return sendJson(res, r.ok === false && !r.unsupported ? 400 : 200, r);
+  } catch (e) {
+    return sendJson(res, 404, { detail: String(e?.message || e).slice(0, 300) });
+  }
 }

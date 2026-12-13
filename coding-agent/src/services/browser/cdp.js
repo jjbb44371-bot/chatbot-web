@@ -213,7 +213,7 @@ export class CdpBrowser {
     const { targetId } = await this.send("Target.createTarget", { url: "about:blank" });
     const { sessionId } = await this.send("Target.attachToTarget", { targetId, flatten: true });
     const pageId = "page_" + crypto.randomUUID().slice(0, 8);
-    const page = { pageId, engine: this.engineId, targetId, sessionId, refs: [], consoleLogs: [], _loadResolve: null };
+    const page = { pageId, engine: this.engineId, targetId, sessionId, refs: [], consoleLogs: [], _loadResolve: null, url: String(url || ""), title: "" };
     this.pages.set(pageId, page);
     await this.send("Page.enable", {}, sessionId).catch(() => {});
     await this.send("Runtime.enable", {}, sessionId).catch(() => {});
@@ -224,6 +224,8 @@ export class CdpBrowser {
 
   async snapshot(page) {
     const data = await this.evaluate(page, SNAPSHOT_JS);
+    if (data?.url) page.url = data.url;
+    if (data?.title) page.title = data.title;
     page.refs = (data?.refs || []).map((r) => ({ ref: r.ref, cssPath: r.path, tag: r.tag, label: r.label }));
     const head = [`Trang: ${data?.title || ""} (${data?.url || ""}) [pageId: ${page.pageId}] [engine: ${this.engineId}]`];
     if (data?.lines?.length) head.push(...data.lines.slice(1));

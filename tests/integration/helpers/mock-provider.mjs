@@ -93,7 +93,10 @@ export async function createMockProvider(script = []) {
           });
         }
 
-        const item = queue.shift();
+        let item = queue.shift();
+        // Kịch bản động: hàm nhận body request để suy ra tham số (ví dụ
+        // pageId mà browser_open vừa trả trong tool result trước đó).
+        if (typeof item === "function") item = item(body);
         if (!item) {
           const text = "(mock: không có kịch bản cho lượt gọi này)";
           if (body.stream === true) {

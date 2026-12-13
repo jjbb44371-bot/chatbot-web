@@ -10,6 +10,9 @@ export class BootstrapService {
   async start(getPort: () => number): Promise<void> {
     const schedules = await this.legacy.load("src/schedules.js");
     schedules.startScheduleTimer(getPort);
+    /* Lệnh nền còn "running" trong DB thuộc tiến trình cũ đã chết. */
+    const jobs = await this.legacy.load("coding-agent/src/services/background-jobs.js");
+    jobs.recoverInterruptedJobs?.();
     const skills = await this.legacy.load("coding-agent/src/services/skills.js");
     skills.refreshSkillSources(null).catch(() => {});
   }

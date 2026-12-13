@@ -10,6 +10,8 @@
     "dev": "node scripts/dev.mjs",
     "build": "node node_modules/typescript/bin/tsc -p tsconfig.json && node scripts/prepare-dist.mjs",
     "check": "for f in $(find src coding-agent/src public/js/code -name '*.js' | sort); do node --check \"$f\" || exit 1; done && node --check public/app.js && node node_modules/typescript/bin/tsc --noEmit -p tsconfig.json",
+    "test:unit": "node --test \"tests/unit/*.test.mjs\" \"tests/unit2/*.test.mjs\"",
+    "test:integration": "node --test \"tests/integration/*.test.mjs\"",
     "build:css": "tailwindcss -i public/tailwind-chat.input.css -o public/tailwind-chat.css && tailwindcss -i public/tailwind-code.input.css -o public/tailwind-code.css"
   },
   "engines": {

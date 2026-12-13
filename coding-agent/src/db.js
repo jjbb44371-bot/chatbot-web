@@ -1,6 +1,6 @@
 "use strict";
 import "./db-core.js";
-export { db, DB_PATH, nowIso } from "./db-core.js";
+export { db, DB_PATH, nowIso, stmtUpsertJob, stmtGetJobRow, stmtMarkJobsInterrupted, stmtPruneOldJobs } from "./db-core.js";
 export { createSession, getSessionOwned, listSessions, setSessionSystemPrompt, updateSessionMeta, setSessionTitleIfEmpty, renameSession, forkSession, deleteSession } from "./db-sessions.js";
 export { listEvents, appendEvent } from "./db-events.js";
 export { searchSessions } from "./db-search.js";

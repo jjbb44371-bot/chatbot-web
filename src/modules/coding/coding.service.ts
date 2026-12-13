@@ -15,6 +15,7 @@ export class CodingService {
   chatStream(req: any, res: any) { return this.legacy.call(CODING, "handleCodingChat", req, res); }
   btw(req: any, res: any) { return this.legacy.call(CODING, "handleCodingBtw", req, res); }
   mcpStatus(req: any, res: any) { return this.legacy.call(CODING, "handleCodingMcpStatus", req, res); }
+  mcpOAuthStart(req: any, res: any, name: string) { return this.legacy.call(CODING, "handleMcpOAuthStart", req, res, name); }
   preview(req: any, res: any, port: string, rest?: string) {
     return this.legacy.call(CODING, "handleCodingPreview", req, res, port, rest);
   }
@@ -47,4 +48,10 @@ export class CodingService {
   commands(req: any, res: any) { return this.legacy.call(CODING, "handleCodingCommands", req, res); }
   readFile(req: any, res: any) { return this.legacy.call(CODING, "handleCodingReadFile", req, res); }
   shellCommand(req: any, res: any) { return this.legacy.call(CODING, "handleCodingShellCommand", req, res); }
+
+  // --- Bảng Trình duyệt của người dùng ---
+  browserPages(req: any, res: any) { return this.legacy.call(CODING, "handleBrowserPages", req, res); }
+  browserScreenshot(req: any, res: any) { return this.legacy.call(CODING, "handleBrowserScreenshot", req, res); }
+  browserControl(req: any, res: any) { return this.legacy.call(CODING, "handleBrowserControl", req, res); }
+  browserInput(req: any, res: any) { return this.legacy.call(CODING, "handleBrowserInput", req, res); }
 }

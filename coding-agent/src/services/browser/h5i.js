@@ -130,7 +130,7 @@ export async function openH5iPage(urlStr) {
     const controlFile = path.join(tmpDir, "control.txt");
     const streamFile = path.join(tmpDir, "view.json");
     const proc = spawn(bin, ["serve", "--allow", u.origin, "--control-file", controlFile, "--stream-file", streamFile, url], { stdio: ["ignore", "pipe", "pipe"] });
-    const page = { pageId, engine: "h5i", flavor, bin, controlFile, tmpDir, proc, sessionName: null };
+    const page = { pageId, engine: "h5i", flavor, bin, controlFile, tmpDir, proc, sessionName: null, url: String(url), title: "" };
     let tail = "";
     proc.stdout?.on("data", (d) => { tail = (tail + String(d)).slice(-1000); });
     proc.stderr?.on("data", (d) => { tail = (tail + String(d)).slice(-1000); });
@@ -153,7 +153,7 @@ export async function openH5iPage(urlStr) {
 
   // flavor wrapper: nếu không có --session thì wrapper chỉ giữ một phiên — mở trang mới đóng trang cũ.
   const hasSession = await h5iWrapperHasSession(bin);
-  const page = { pageId, engine: "h5i", flavor, bin, controlFile: null, tmpDir: null, proc: null, sessionName: hasSession ? pageId : null };
+  const page = { pageId, engine: "h5i", flavor, bin, controlFile: null, tmpDir: null, proc: null, sessionName: hasSession ? pageId : null, url: String(url), title: "" };
   if (!hasSession) {
     for (const old of [...h5iPages.values()]) {
       if (old.flavor === "wrapper") await h5iClosePage(old);
