@@ -97,6 +97,25 @@ export class CodingController {
     return this.codingService.teamStatus(req, res, id);
   }
 
+  @Get("plugins")
+  pluginsList(@Req() req: any, @Res() res: any) { return this.codingService.pluginsList(req, res); }
+
+  @Post("plugins/install")
+  @Throttle({ limit: 10, windowMs: 60_000, keyBy: "user" })
+  pluginInstall(@Req() req: any, @Res() res: any) { return this.codingService.pluginInstall(req, res); }
+
+  @Delete("plugins/:name")
+  @Throttle({ limit: 10, windowMs: 60_000, keyBy: "user" })
+  pluginDelete(@Req() req: any, @Res() res: any, @Param("name") name: string) {
+    return this.codingService.pluginDelete(req, res, name);
+  }
+
+  @Post("plugins/:name/toggle")
+  @Throttle({ limit: 30, windowMs: 60_000, keyBy: "user" })
+  pluginToggle(@Req() req: any, @Res() res: any, @Param("name") name: string) {
+    return this.codingService.pluginToggle(req, res, name);
+  }
+
   // --- Lịch hẹn & lệnh nền ---
   @Get("schedules")
   listSchedules(@Req() req: any, @Res() res: any) { return this.codingService.listSchedules(req, res); }

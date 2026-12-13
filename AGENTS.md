@@ -382,6 +382,21 @@ Aim for a clean, familiar ChatGPT-like feel. No filler text.
   (new subfolder when needed), verifies it, and reports structure,
   per-member contributions and evidence — the project description is also
   set as the run goal.
+- **Plugins (user-installable):** a plugin is a directory with
+  `plugin.json` + an entry module exporting `tools` (name → async fn) and
+  optional harness `hooks`. Discovery (`coding-agent/src/services/plugins.js`):
+  server plugins under `coding-agent/data/plugins/<name>/` (on by default)
+  and workspace plugins under `<workspace>/.chatbot-plugins/<name>/`
+  (require `"enabled": true`). Manifest `tools` declarations become agent
+  tool definitions; plugin tools pass the permission gate like untrusted
+  MCP tools unless the manifest sets `"trusted": true`. Install/remove/
+  toggle server plugins via `POST /api/coding/plugins/install`,
+  `DELETE /api/coding/plugins/:name`,
+  `POST /api/coding/plugins/:name/toggle` (auth-guarded, throttled, name/
+  path/size validated: slug names, contained paths, ≤50 files, ≤2MB total);
+  list with `GET /api/coding/plugins?workspace=...` or the `/plugins`
+  slash command. Plugin code runs in-process with server privileges — only
+  install trusted plugins.
 - **Permissions — the user's three modes:** (1) *Ask first* — every file
   edit/command stops for per-action approval; (2) *Auto with blocks* —
   automatic inside the workspace plus a check-command allowlist, anything

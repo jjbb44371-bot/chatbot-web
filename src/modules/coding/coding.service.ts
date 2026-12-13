@@ -55,4 +55,8 @@ export class CodingService {
   browserControl(req: any, res: any) { return this.legacy.call(CODING, "handleBrowserControl", req, res); }
   browserInput(req: any, res: any) { return this.legacy.call(CODING, "handleBrowserInput", req, res); }
   teamStatus(req: any, res: any, id: string) { return this.legacy.call(CODING, "handleCodingTeamStatus", req, res, id); }
+  pluginsList(req: any, res: any) { return this.legacy.call(CODING, "handleCodingPluginsList", req, res); }
+  pluginInstall(req: any, res: any) { return this.legacy.call(CODING, "handleCodingPluginInstall", req, res); }
+  pluginDelete(req: any, res: any, name: string) { return this.legacy.call(CODING, "handleCodingPluginDelete", req, res, name); }
+  pluginToggle(req: any, res: any, name: string) { return this.legacy.call(CODING, "handleCodingPluginToggle", req, res, name); }
 }

@@ -20,6 +20,7 @@ import * as mcpClient from "../services/mcp-client.js";
 import * as browserSvc from "../services/browser.js";
 import { toolsForProfile, isReadOnlyTool, TEAM_TOOLS } from "./tool-registry.js";
 import * as teamDb from "../db.js";
+import * as pluginsSvc from "../services/plugins.js";
 import * as providersSvc from "../services/providers.js";
 import { runExecuteCode } from "./harness/tool-executor.js";
 import { runPreToolHooks, runPostToolHooks } from "./harness/hooks.js";
@@ -87,6 +88,13 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
     const have = new Set(tools.map((t) => t.function?.name));
     for (const t of TEAM_TOOLS) if (!have.has(t.function?.name)) tools.push(t);
   }
+  /* Công cụ của plugin người dùng cài (máy chủ + workspace đã bật). */
+  let pluginState = null;
+  try {
+    pluginState = await pluginsSvc.loadPlugins(workspaceRoot);
+    const have = new Set(tools.map((t) => t.function?.name));
+    for (const t of pluginState.toolDefs) if (!have.has(t.function?.name)) tools.push(t);
+  } catch { pluginState = null; }
   try { tools.push(...await mcpClient.getToolDefinitions()); } catch {}
   let finalText = null;
   let goalAttempt = 0;
@@ -352,7 +360,9 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
         resultText = `Lỗi: ${previewError}`;
         status = "error";
       } else {
-        let perm = toolName.startsWith("team_")
+        let perm = pluginState?.byTool?.has(toolName)
+          ? pluginsSvc.pluginPermission(pluginState, toolName, permissionMode)
+          : toolName.startsWith("team_")
           ? { effect: "allow", resource: "team" }
           : toolName === "memory"
           ? { effect: "allow", resource: String(args?.target || "memory") }
@@ -457,6 +467,8 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
                 const job = backgroundJobs.killJob(String(args.jobId || ""), userId);
                 resultText = job ? `Đã gửi lệnh dừng. Trạng thái job: ${job.status}` : `Không tìm thấy job nền: ${args.jobId}`;
               }
+              else if (pluginState?.byTool?.has(toolName))
+                resultText = await pluginsSvc.executePluginTool(workspaceRoot, toolName, args, { userId, profile, permissionMode, signal });
               else if (toolName.startsWith("team_")) resultText = executeTeamTool(toolName, args);
               else if (toolName === "memory") {
                 const action = args.action || "read";

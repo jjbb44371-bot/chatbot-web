@@ -515,6 +515,31 @@ function builtinCommands() {
       run: (argsStr) => runAgentTeam(argsStr),
     },
     {
+      name: "plugins",
+      desc: "Xem plugin đã cài (máy chủ + workspace): /plugins",
+      run: async () => {
+        try {
+          const ws = encodeURIComponent(workspaceInput?.value || "");
+          const res = await fetch("/api/coding/plugins?workspace=" + ws, {
+            headers: { Authorization: "Bearer " + token },
+          });
+          const jj = await res.json().catch(() => ({}));
+          if (res.status === 401) { expireAuth(); return; }
+          if (!res.ok) { appendErrorBubble(jj.detail || "Chưa xem được danh sách plugin lúc này."); return; }
+          const list = Array.isArray(jj.plugins) ? jj.plugins : [];
+          if (!list.length) {
+            appendAssistantText("Chưa có plugin nào.\nCách cài plugin:\n- Plugin máy chủ: chép thư mục plugin vào `coding-agent/data/plugins/<tên>/` trên máy chủ (gồm `plugin.json` + file entry), hoặc cài qua API `POST /api/coding/plugins/install`.\n- Plugin theo dự án: đặt trong `<workspace>/.chatbot-plugins/<tên>/` và khai `\"enabled\": true` trong plugin.json thì mới kích hoạt.\nPlugin đóng góp công cụ cho agent và hooks cho harness; chỉ cài plugin tin cậy vì mã plugin chạy trong tiến trình máy chủ.");
+            return;
+          }
+          const lines = ["**Plugin đã phát hiện:**"];
+          for (const p of list) {
+            lines.push(`- **${p.name}** v${p.version || "?"} (${p.source === "workspace" ? "workspace" : "máy chủ"}) ${p.enabled ? "· đang bật" : "· đang tắt"}${p.trusted ? " · trusted" : ""}${p.tools?.length ? ` · công cụ: ${p.tools.join(", ")}` : ""}${p.error ? ` · ⚠️ ${p.error}` : ""}${p.description ? `\n  ${p.description}` : ""}`);
+          }
+          appendAssistantText(lines.join("\n"));
+        } catch (e) { appendErrorBubble("Không kết nối được máy chủ. Vui lòng kiểm tra lại đường truyền rồi thử lại."); }
+      },
+    },
+    {
       name: "schedule",
       desc: "Hẹn nhắc việc: /schedule add <5m|14:30> <nội dung> · list · pause/resume/delete <id>",
       run: async (argsStr) => {

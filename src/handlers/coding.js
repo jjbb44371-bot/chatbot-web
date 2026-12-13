@@ -18,6 +18,7 @@ import * as mcpClient from "../../coding-agent/src/services/mcp-client.js";
 import * as providersSvc from "../../coding-agent/src/services/providers.js";
 import * as codingSkills from "../../coding-agent/src/services/skills.js";
 import * as browserSvc from "../../coding-agent/src/services/browser.js";
+import * as pluginsSvc from "../../coding-agent/src/services/plugins.js";
 import { DB_PATH, stmtGetSession, stmtInsertAttachment, stmtTouchSession, stmtGetUserByName, stmtCreateUser, stmtGetUserById, stmtDeleteToken, getSettings, saveSettings, createSession, listSessions, getSession, addMessage, deleteSession, recentHistory, sanitizeClientHistory } from "../db.js";
 import { validUsername, validPassword, hashPassword, verifyPassword, createAuthToken, getAuthUser, publicUser } from "../auth.js";
 import { sendJson, cors, readBody, readJson, nowIso } from "../http-util.js";
@@ -733,4 +734,54 @@ export async function handleCodingTeamStatus(req, res, sidParam) {
   if (!codingDb.getSessionOwned(sid, authUser.id))
     return sendJson(res, 404, { detail: "Không tìm thấy phiên làm việc" });
   return sendJson(res, 200, { team: codingDb.teamSnapshot(sid, "lead") });
+}
+
+/* ===== Plugin: liệt kê / cài đặt / gỡ / bật-tắt (chỉ plugin máy chủ) ===== */
+export async function handleCodingPluginsList(req, res) {
+  const authUser = getAuthUser(req);
+  if (!authUser) return sendJson(res, 401, { code: "auth_required", detail: "Tính năng này chỉ dành cho tài khoản đã đăng nhập" });
+  const wsRoot = resolveCodingWorkspace(new URL(req.url, "http://localhost").searchParams.get("workspace") || "");
+  try {
+    const state = await pluginsSvc.loadPlugins(wsRoot || undefined);
+    return sendJson(res, 200, { plugins: state.plugins, errors: state.errors });
+  } catch (e) {
+    return sendJson(res, 500, { detail: String(e?.message || e).slice(0, 300) });
+  }
+}
+
+export async function handleCodingPluginInstall(req, res) {
+  const authUser = getAuthUser(req);
+  if (!authUser) return sendJson(res, 401, { code: "auth_required", detail: "Tính năng này chỉ dành cho tài khoản đã đăng nhập" });
+  const b = await readJson(req);
+  try {
+    const plugin = pluginsSvc.installServerPlugin(b || {});
+    return sendJson(res, 201, { ok: true, plugin });
+  } catch (e) {
+    return sendJson(res, e.statusCode || 400, { code: "plugin_install_failed", detail: String(e?.message || e).slice(0, 500) });
+  }
+}
+
+export async function handleCodingPluginDelete(req, res, nameParam) {
+  const authUser = getAuthUser(req);
+  if (!authUser) return sendJson(res, 401, { code: "auth_required", detail: "Tính năng này chỉ dành cho tài khoản đã đăng nhập" });
+  try {
+    const removed = pluginsSvc.removeServerPlugin(String(nameParam || ""));
+    if (!removed) return sendJson(res, 404, { detail: "Không tìm thấy plugin máy chủ này" });
+    return sendJson(res, 200, { ok: true });
+  } catch (e) {
+    return sendJson(res, e.statusCode || 400, { detail: String(e?.message || e).slice(0, 500) });
+  }
+}
+
+export async function handleCodingPluginToggle(req, res, nameParam) {
+  const authUser = getAuthUser(req);
+  if (!authUser) return sendJson(res, 401, { code: "auth_required", detail: "Tính năng này chỉ dành cho tài khoản đã đăng nhập" });
+  const b = await readJson(req);
+  try {
+    const r = pluginsSvc.setServerPluginEnabled(String(nameParam || ""), b.enabled === true);
+    if (!r) return sendJson(res, 404, { detail: "Không tìm thấy plugin máy chủ này" });
+    return sendJson(res, 200, { ok: true, ...r });
+  } catch (e) {
+    return sendJson(res, e.statusCode || 400, { detail: String(e?.message || e).slice(0, 500) });
+  }
 }
