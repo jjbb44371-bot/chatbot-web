@@ -28,7 +28,7 @@ const MAX_MODEL_ROUNDS = 20;
 const MAX_GOAL_ATTEMPTS = 3;
 
 const MAX_TOOL_ROUNDS = 3;
-import { reviewGoal } from "./goal-review.js";
+import { reviewGoal, parseGoalCriteria, parseGoalBounds, extractVerifyCommands } from "./goal-review.js";
 import { resolveQuestion, waitQuestion, resolveApproval, waitApproval } from "./harness/pending.js";
 import { modelCanSeeImages, summarizeArgs, describeToolCall, findPreviewUrls, narrationForToolCalls } from "./harness/narration.js";
 import { trimHistoryForModel, estimateContextTokens, messageTextForSummary, extractTextContent } from "./harness/context-manager.js";
@@ -74,7 +74,7 @@ async function currentMemoryCombined(userId, fallback) {
 }
 
 /* Cầu nối cho execute: áp cổng quyền cho từng lời gọi tools.* từ đoạn code của model. */
-async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permissionMode, systemPrompt, messages, emit, signal, userId = 0, depth = 0, goal = null, visionFallback = null, allowedModelIds = [], contextLimit = 0 }) {
+async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permissionMode, systemPrompt, messages, emit, signal, userId = 0, depth = 0, goal = null, goalBounds = null, visionFallback = null, allowedModelIds = [], contextLimit = 0 }) {
   // Cặp provider/model có thể thay đổi trong lượt (vd chuyển sang model thị
   // giác dự phòng khi đọc ảnh); mọi lượt gọi model đều dùng cặp hiện tại.
   let currentProvider = provider;
@@ -84,6 +84,19 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
   let finalText = null;
   let goalAttempt = 0;
   let goalAchieved = false;
+  /* Giới hạn vòng lặp mục tiêu: số lần thử tối đa + ngân sách thời gian
+     (lấy từ marker đã lưu hoặc khai trong nội dung mục tiêu). */
+  const goalText = goal ? String(goal) : null;
+  const parsedBounds = goalText ? parseGoalBounds(goalText) : { maxAttempts: MAX_GOAL_ATTEMPTS, maxMinutes: 30 };
+  const goalMaxAttempts = Number(goalBounds?.maxAttempts) > 0 ? Math.min(10, Number(goalBounds.maxAttempts)) : parsedBounds.maxAttempts;
+  const goalMaxMinutes = Number(goalBounds?.maxMinutes) > 0 ? Math.min(240, Number(goalBounds.maxMinutes)) : parsedBounds.maxMinutes;
+  const goalDeadlineAt = goalBounds?.deadlineAt && Number(goalBounds.deadlineAt) > Date.now()
+    ? Number(goalBounds.deadlineAt)
+    : Date.now() + goalMaxMinutes * 60000;
+  const goalCriteriaTexts = goalText ? parseGoalCriteria(goalText) : [];
+  const goalVerifyCommands = goalText ? extractVerifyCommands(goalText) : [];
+  let lastGoalReview = null;
+  let goalStopReason = null;
   // Công cụ được skill đã nạp cho phép dùng trực tiếp (allowed-tools): bỏ qua
   // bước hỏi duyệt trong lượt chạy này đối với đúng các công cụ đó.
   const preApprovedTools = new Set();
@@ -187,17 +200,51 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
         finalText = null;
         continue;
       }
-      if (goal && goalAttempt < MAX_GOAL_ATTEMPTS) {
+      if (goal && goalAttempt < goalMaxAttempts) {
         goalAttempt++;
-        const review = await reviewGoal({ provider: currentProvider, apiKey, model: currentModel, goal, finalText, signal });
-        goalAchieved = review.achieved;
-        emit({ type: "goal.review", goal, verdict: review.achieved ? "achieved" : "not_yet", reason: review.reason, attempt: goalAttempt });
-        if (review.achieved) {
-          finalText += `\n\n(Mục tiêu đã được xác nhận đạt.)`;
+        if (Date.now() > goalDeadlineAt) {
+          goalStopReason = `Hết ngân sách thời gian mục tiêu (${goalMaxMinutes} phút) trước lượt rà soát thứ ${goalAttempt}.`;
           break;
         }
-        if (goalAttempt >= MAX_GOAL_ATTEMPTS) break;
-        messages.push({ role: "user", content: `Mục tiêu vẫn chưa đạt. Phần còn thiếu theo lượt rà soát: ${review.reason || "chưa rõ"}. Hãy tiếp tục làm phần còn thiếu ngay bây giờ (đừng lặp lại phần đã đạt), rồi kết thúc bằng báo cáo ngắn gọn gồm những gì đã bổ sung và kết quả kiểm tra.` });
+        /* Xác minh độc lập: tự chạy các lệnh kiểm tra khai trong mục tiêu
+           (test/lint/build...) trong workspace — kết quả máy chạy ghi đè
+           lời tự báo cáo của agent khi có mâu thuẫn. */
+        const verifyResults = [];
+        for (const command of goalVerifyCommands) {
+          if (signal?.aborted) break;
+          let out;
+          try { out = await toolsMod.runCommand(workspaceRoot, { command, timeout: 120000 }); }
+          catch (e) { out = `Lỗi: ${e.message}`; }
+          verifyResults.push({ command, ok: /^exit code:\s*0(\s|$)/m.test(String(out)), output: String(out).slice(0, 2000) });
+          emit({ type: "goal.verify", goal: goalText, command, ok: verifyResults[verifyResults.length - 1].ok });
+        }
+        const review = await reviewGoal({ provider: currentProvider, apiKey, model: currentModel, goal: goalText, finalText, signal, criteria: goalCriteriaTexts, verifyResults });
+        goalAchieved = review.achieved;
+        lastGoalReview = review;
+        emit({
+          type: "goal.review", goal: goalText,
+          verdict: review.achieved ? "achieved" : "not_yet",
+          reason: review.reason, attempt: goalAttempt, maxAttempts: goalMaxAttempts,
+          maxMinutes: goalMaxMinutes, deadlineAt: goalDeadlineAt,
+          progress: review.progress, criteria: review.criteria,
+          verifyResults: verifyResults.map((v) => ({ command: v.command, ok: v.ok })),
+          completedAt: review.achieved ? Date.now() : null,
+        });
+        if (review.achieved) {
+          finalText += `\n\n(Mục tiêu đã được xác nhận đạt qua rà soát độc lập${verifyResults.length ? " và lệnh kiểm tra máy chạy" : ""}.)`;
+          break;
+        }
+        if (goalAttempt >= goalMaxAttempts) {
+          goalStopReason = `Đã hết ${goalMaxAttempts} lần thử mục tiêu cho phép mà chưa đạt.`;
+          break;
+        }
+        if (Date.now() > goalDeadlineAt) {
+          goalStopReason = `Hết ngân sách thời gian mục tiêu (${goalMaxMinutes} phút).`;
+          break;
+        }
+        const missing = (review.criteria || []).filter((c) => !c.done).map((c) => c.text);
+        const failedVerify = verifyResults.filter((v) => !v.ok).map((v) => `\`${v.command}\``);
+        messages.push({ role: "user", content: `Mục tiêu vẫn chưa đạt sau lượt rà soát ${goalAttempt}/${goalMaxAttempts}. Trước khi sửa tiếp, hãy tự phân tích nguyên nhân gốc rễ khiến phần còn thiếu chưa đạt và nêu ngắn nguyên nhân trong tiến trình. Sau đó sửa đúng phần còn thiếu (đừng lặp lại phần đã đạt), rồi tự chạy kiểm tra liên quan.${missing.length ? `\nTiêu chí chưa đạt: ${missing.join("; ")}` : ""}${failedVerify.length ? `\nLệnh kiểm tra độc lập trượt: ${failedVerify.join(", ")} — output chi tiết xem ở lượt rà soát.` : ""}\nNhận xét rà soát: ${review.reason || "chưa rõ"}. Khi báo cáo cuối, dẫn bằng chứng cụ thể cho từng tiêu chí và kết quả các lệnh kiểm tra.` });
         finalText = null;
         continue;
       }
@@ -581,7 +628,16 @@ async function runAgent({ provider, apiKey, model, workspaceRoot, profile, permi
     finalText = stripToolMarkup(res.json?.choices?.[0]?.message?.content || "");
   }
   if (goal && !goalAchieved) {
-    try { emit({ type: "goal.review", goal, verdict: "not_yet", reason: "Chưa xác nhận đạt trong số lượt cho phép; mục tiêu vẫn giữ cho các lượt sau.", attempt: goalAttempt }); } catch {}
+    try {
+      emit({
+        type: "goal.review", goal: goalText, verdict: "not_yet",
+        reason: goalStopReason || "Chưa xác nhận đạt trong số lượt cho phép; mục tiêu vẫn giữ cho các lượt sau.",
+        attempt: goalAttempt, maxAttempts: goalMaxAttempts, maxMinutes: goalMaxMinutes,
+        deadlineAt: goalDeadlineAt, progress: lastGoalReview?.progress ?? 0,
+        criteria: lastGoalReview?.criteria || goalCriteriaTexts.map((text) => ({ text, done: false, evidence: "" })),
+        completedAt: null,
+      });
+    } catch {}
   }
   if (!finalText.trim())
     finalText = "Mình chưa hoàn thành được nhiệm vụ này trong số lượt cho phép. Bạn hãy mô tả lại ngắn gọn hơn hoặc chia nhỏ nhiệm vụ rồi thử lại nhé.";

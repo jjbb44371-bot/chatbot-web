@@ -344,6 +344,22 @@ Aim for a clean, familiar ChatGPT-like feel. No filler text.
   a snapshot auto-hand over control to the user, and while the user holds
   control `browser_act` refuses with instructions to wait; typed secrets
   are never echoed into results or logs.
+- **Goals (`/goal`):** a goal may declare checklist criteria (`- [ ] ...`
+  lines), independent verify commands (`kiểm tra: <cmd>` lines or backticked
+  `npm/node/git/...` commands, max 3), and bounds
+  `[maxAttempts=N, maxMinutes=M]` (defaults 3 / 30 min, caps 10 / 240).
+  After each attempt the loop runs those commands itself in the workspace
+  and a reviewer model judges per criterion; a failing verify command
+  overrides any "done" claim. Retries feed back the missing criteria,
+  failed commands, and an instruction to analyse the root cause first, and
+  stop at the attempt/time budget. Every review persists a `goal_marker`
+  checkpoint (progress, criteria states, verify results, attempt count,
+  deadline, completion time) — the marker stream is also the goal history
+  and restores the dashboard (chip in the chat head + `/goal status`) after
+  reload. `/goal pause` aborts the running stream before persisting;
+  `/goal resume` (when idle) re-sends the last task with the restored goal;
+  setting a new goal while streaming aborts the current run first, then
+  saves, then sends — never save-without-send.
 - **Permissions — the user's three modes:** (1) *Ask first* — every file
   edit/command stops for per-action approval; (2) *Auto with blocks* —
   automatic inside the workspace plus a check-command allowlist, anything

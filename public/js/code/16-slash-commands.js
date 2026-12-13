@@ -11,6 +11,98 @@ function parsePositionalArgs(s) {
   return out;
 }
 
+/* ---------- Goal Dashboard: chip trạng thái + bản trạng thái chi tiết ----------
+   Trạng thái lấy từ các goal_marker đã lưu trong phiên (checkpoint sau
+   mỗi lượt rà soát) nên tải lại trang/mở lại phiên vẫn khôi phục đúng
+   tiến độ; toàn bộ chuỗi marker cũng là lịch sử mục tiêu của phiên. */
+let goalChipEl = null;
+function ensureGoalChip() {
+  if (goalChipEl) return goalChipEl;
+  goalChipEl = document.getElementById("goalStatusChip");
+  if (goalChipEl) return goalChipEl;
+  const head = document.querySelector(".chat-head");
+  if (!head) return null;
+  goalChipEl = document.createElement("button");
+  goalChipEl.id = "goalStatusChip";
+  goalChipEl.type = "button";
+  goalChipEl.className = "btn btn-ghost btn-sm";
+  goalChipEl.style.display = "none";
+  goalChipEl.addEventListener("click", () => { showGoalStatus().catch(() => {}); });
+  head.appendChild(goalChipEl);
+  return goalChipEl;
+}
+function goalStatusLabel(status) {
+  return status === "achieved" ? "Đã hoàn thành" : status === "paused" ? "Đã tạm dừng" : status === "cleared" ? "Đã xóa" : "Đang thực hiện";
+}
+function updateGoalChip(payload) {
+  const chip = ensureGoalChip();
+  if (!chip) return;
+  const p = payload || {};
+  if (!p.goal || p.status === "cleared") { chip.style.display = "none"; chip.textContent = ""; return; }
+  const progress = typeof p.progress === "number" ? p.progress : 0;
+  chip.style.display = "";
+  chip.textContent = `🎯 ${goalStatusLabel(p.status)} ${progress}%`;
+  chip.title = `${p.goal}\n${goalStatusLabel(p.status)} · ${progress}%`;
+}
+function parseGoalCriteriaClient(text) {
+  const out = [];
+  for (const line of String(text || "").split("\n")) {
+    const m = line.match(/^\s*-\s*\[\s*[ xX]?\s*\]\s+(.+)$/);
+    if (m) out.push(m[1].trim());
+  }
+  return out;
+}
+async function fetchGoalState() {
+  if (!currentSessionId) return { latest: null, history: [] };
+  const res = await fetch("/api/coding/sessions/" + encodeURIComponent(currentSessionId), {
+    headers: { Authorization: "Bearer " + token },
+  });
+  if (res.status === 401) { expireAuth(); return { latest: null, history: [] }; }
+  const data = await res.json().catch(() => ({}));
+  const markers = (data.events || []).filter((e) => e.kind === "goal_marker").map((e) => e.payload || {});
+  return { latest: markers.length ? markers[markers.length - 1] : null, history: markers };
+}
+async function showGoalStatus() {
+  if (!currentSessionId) { appendErrorBubble("Chưa có phiên nào. Hãy gửi một nhiệm vụ trước rồi đặt mục tiêu bằng /goal <mục tiêu>."); return; }
+  const { latest, history } = await fetchGoalState();
+  updateGoalChip(latest || {});
+  if (!latest || !latest.goal) {
+    appendAssistantText("Phiên này chưa có mục tiêu nào.\nĐặt mục tiêu bằng: `/goal <nội dung>`\nCó thể khai báo tiêu chí từng dòng `- [ ] ...`, lệnh kiểm tra độc lập bằng dòng `kiểm tra: <lệnh>` (ví dụ `kiểm tra: npm run check`), và giới hạn `[maxAttempts=3, maxMinutes=30]`.");
+    return;
+  }
+  const p = latest;
+  const progress = typeof p.progress === "number" ? p.progress : 0;
+  const bar = "█".repeat(Math.round(progress / 10)) + "░".repeat(10 - Math.round(progress / 10));
+  const criteria = Array.isArray(p.criteria) && p.criteria.length ? p.criteria
+    : parseGoalCriteriaClient(p.goal).map((text) => ({ text, done: false }));
+  const attemptsText = `${p.attempts ?? p.attempt ?? 0}/${p.maxAttempts || "?"}`;
+  let remaining = "";
+  if (p.deadlineAt) {
+    const mins = Math.max(0, Math.ceil((Number(p.deadlineAt) - Date.now()) / 60000));
+    remaining = ` · Còn lại ~${mins} phút ngân sách`;
+  }
+  const lines = [
+    `🎯 **Mục tiêu:** ${p.goal}`,
+    `Trạng thái: **${goalStatusLabel(p.status)}** · Tiến độ: **${progress}%** ${bar} · Đã thử: ${attemptsText}${remaining}`,
+  ];
+  if (criteria.length) {
+    lines.push("", "**Tiêu chí:**");
+    for (const c of criteria) lines.push(`${c.done ? "✅" : "⬜"} ${c.text}${c.evidence ? ` — bằng chứng: ${c.evidence}` : ""}`);
+  }
+  if (Array.isArray(p.verifyResults) && p.verifyResults.length) {
+    lines.push("", "**Lệnh kiểm tra độc lập:**");
+    for (const v of p.verifyResults) lines.push(`${v.ok ? "✅" : "❌"} \`${v.command}\``);
+  }
+  if (p.review) lines.push("", `Nhận xét rà soát gần nhất: ${p.review}`);
+  const doneMarks = history.filter((h) => h && h.status === "achieved");
+  if (doneMarks.length) {
+    lines.push("", "**Lịch sử hoàn thành:**");
+    for (const h of doneMarks.slice(-3)) lines.push(`- ✅ lúc ${h.completedAt ? new Date(h.completedAt).toLocaleString("vi-VN") : "?"}: ${String(h.goal || "").slice(0, 80)}`);
+  }
+  lines.push("", "Điều khiển bằng `/goal pause`, `/goal resume`, `/goal clear`; xem trạng thái bằng `/goal status` (hoặc bấm chip 🎯).");
+  appendAssistantText(lines.join("\n"));
+}
+
 function showShellApprovalCard(info) {
   return new Promise((resolve) => {
     const card = document.createElement("div");
@@ -301,24 +393,52 @@ function builtinCommands() {
     },
     {
       name: "goal",
-      desc: "Đặt mục tiêu cho phiên (agent tự rà soát tới khi đạt): /goal <mục tiêu> · pause/resume/clear",
+      desc: "Đặt mục tiêu cho phiên (xác minh độc lập + tự thử lại có giới hạn): /goal <mục tiêu> · /goal status · pause/resume/clear",
       run: async (argsStr) => {
         const trimmed = String(argsStr || "").trim();
-        if (!trimmed) { appendErrorBubble("Thiếu mục tiêu. Ví dụ: /goal Toàn bộ test xanh và không còn cảnh báo lint."); return; }
         const sub = trimmed.toLowerCase();
+        /* Không đối số hoặc /goal status: mở Goal Dashboard của phiên. */
+        if (!trimmed || sub === "status") { await showGoalStatus(); return; }
         if (["pause", "resume", "clear"].includes(sub)) {
           if (!currentSessionId) { appendErrorBubble("Chưa có phiên nào để điều khiển mục tiêu. Hãy gửi một nhiệm vụ trước."); return; }
+          /* Pause phải dừng được lượt đang chạy thật (abort luồng), không
+             chỉ ghi trạng thái ở máy chủ. */
+          if (sub === "pause" && isStreaming) {
+            appendAssistantText("Đang dừng lượt đang chạy để tạm dừng mục tiêu…");
+            await stopStreaming();
+          }
+          let jj = {};
           try {
             const res = await fetch("/api/coding/sessions/" + encodeURIComponent(currentSessionId) + "/goal", {
               method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
               body: JSON.stringify({ action: sub }),
             });
-            const jj = await res.json().catch(() => ({}));
+            jj = await res.json().catch(() => ({}));
             if (res.status === 401) { expireAuth(); return; }
             if (!res.ok) { appendErrorBubble(jj.detail || "Chưa xử lý được mục tiêu lúc này. Vui lòng thử lại sau ít phút."); return; }
-            appendAssistantText(sub === "pause" ? "Đã tạm dừng mục tiêu của phiên này." : sub === "resume" ? "Đã tiếp tục theo dõi mục tiêu của phiên này." : "Đã xoá mục tiêu của phiên này.");
-          } catch (e) { appendErrorBubble("Không kết nối được máy chủ. Vui lòng kiểm tra lại đường truyền rồi thử lại."); }
+          } catch (e) { appendErrorBubble("Không kết nối được máy chủ. Vui lòng kiểm tra lại đường truyền rồi thử lại."); return; }
+          updateGoalChip(jj.status === "cleared" ? {} : jj);
+          if (sub === "pause") appendAssistantText("Đã tạm dừng mục tiêu của phiên này. Lượt đang chạy (nếu có) đã được dừng.");
+          else if (sub === "clear") appendAssistantText("Đã xoá mục tiêu của phiên này.");
+          else {
+            /* Resume: tiếp tục thật bằng cách gửi lại nhiệm vụ gần nhất
+               kèm mục tiêu đã khôi phục (ngân sách được cấp mới nếu đã hết hạn). */
+            if (isStreaming) appendAssistantText("Đã tiếp tục theo dõi mục tiêu; lượt hiện tại sẽ được rà soát theo mục tiêu này.");
+            else {
+              const bubbles = [...document.querySelectorAll(".user-bubble")];
+              const lastUser = bubbles.length ? String(bubbles[bubbles.length - 1].textContent || "").trim() : "";
+              appendAssistantText("Đã tiếp tục mục tiêu — đang gửi nhiệm vụ tiếp tục cho agent.");
+              sendTask(lastUser ? `Tiếp tục nhiệm vụ trước đó cho tới khi đạt mục tiêu đã đặt:\n${lastUser}` : "Tiếp tục thực hiện mục tiêu đã đặt cho phiên này cho tới khi đạt; khi báo cáo cuối nêu bằng chứng cụ thể cho từng tiêu chí.", { goal: jj.goal || undefined });
+            }
+          }
           return;
+        }
+        /* Đặt mục tiêu mới: dừng lượt đang chạy TRƯỚC khi gọi API (tránh
+           lưu mục tiêu mà nhiệm vụ không gửi được), lưu mục tiêu, rồi mới
+           gửi nhiệm vụ. */
+        if (isStreaming) {
+          appendAssistantText("Đang có lượt chạy dở — dừng lượt đó để đặt mục tiêu mới…");
+          await stopStreaming();
         }
         if (currentSessionId) {
           try {
@@ -326,11 +446,12 @@ function builtinCommands() {
               method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
               body: JSON.stringify({ action: "set", goal: trimmed }),
             });
+            const jj = await res.json().catch(() => ({}));
             if (res.status === 401) { expireAuth(); return; }
-            if (!res.ok) { appendErrorBubble("Chưa đặt được mục tiêu lúc này. Vui lòng thử lại sau ít phút."); return; }
+            if (!res.ok) { appendErrorBubble(jj.detail || "Chưa đặt được mục tiêu lúc này. Vui lòng thử lại sau ít phút."); return; }
+            updateGoalChip(jj);
           } catch (e) { appendErrorBubble("Không kết nối được máy chủ. Vui lòng kiểm tra lại đường truyền rồi thử lại."); return; }
         }
-        if (isStreaming) { appendErrorBubble("Đang có lượt chạy dở — hãy chờ lượt đó xong rồi đặt mục tiêu mới."); return; }
         sendTask(`Mục tiêu cần đạt:\n${trimmed}\n\nHãy thực hiện nhiệm vụ này cho tới khi mục tiêu đạt. Khi báo cáo cuối, nêu rõ bằng chứng đã đạt mục tiêu (file đã đổi, kết quả kiểm tra).`, { goal: trimmed });
       },
     },

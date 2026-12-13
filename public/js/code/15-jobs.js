@@ -67,6 +67,12 @@ function handleStreamEvent(ev) {
         else if (pn === "browser_open") showFileActivity("Đang mở trình duyệt…");
       }
     }
+  } else if (ev.type === "goal.review") {
+    if (typeof updateGoalChip === "function") updateGoalChip({
+      goal: ev.goal || "", status: ev.verdict === "achieved" ? "achieved" : "active",
+      progress: ev.progress ?? null, criteria: ev.criteria || null,
+      attempts: ev.attempt || 0, maxAttempts: ev.maxAttempts || null,
+    });
   } else if (ev.type === "preview.available") {
     openPreview(ev.port, ev.url);
   } else if (ev.type === "approval.request") {

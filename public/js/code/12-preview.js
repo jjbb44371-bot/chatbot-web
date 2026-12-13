@@ -131,6 +131,8 @@ function renderSessionEvents(events) {
       const q = String(p.question || "");
       const a = String(p.answer || "");
       if (q) appendAssistantText(`**Agent đã hỏi:** ${q}${a ? `\n\n**Bạn trả lời:** ${a}` : ""}`);
+    } else if (ev.kind === "goal_marker") {
+      if (typeof updateGoalChip === "function") updateGoalChip(ev.payload || {});
     } else if (ev.kind === "preview") {
       const pp = ev.payload || {};
       if (pp.port) openPreview(pp.port, pp.url);

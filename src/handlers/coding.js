@@ -29,6 +29,7 @@ import * as codingDb from "../../coding-agent/src/db.js";
 import * as codingMemory from "../../coding-agent/src/services/memory.js";
 import { buildCodingGuardrails } from "../../coding-agent/src/security/guardrails.js";
 import { runAgent, resolveApproval, resolveQuestion, buildWorkspaceContext } from "../../coding-agent/src/agent/loop.js";
+import { parseGoalBounds, parseGoalCriteria } from "../../coding-agent/src/agent/goal-review.js";
 
 const PROFILE_INSTRUCTIONS_CODING = {
   build: "Build mode: you may edit files and run check commands within the permission granted for each operation.",
@@ -106,13 +107,32 @@ export async function handleCodingChat(req, res) {
     if (e.kind === "context_summary") { ctxStart = i + 1; ctxSummary = e.payload?.summary || null; }
   });
   let activeGoal = null;
+  let goalBounds = null;
   {
     let latestGoal = null;
     for (const e of allCodingEvents) if (e.kind === "goal_marker") latestGoal = e.payload || {};
-    if (latestGoal && latestGoal.status === "active" && String(latestGoal.goal || "").trim()) activeGoal = String(latestGoal.goal);
+    if (latestGoal && latestGoal.status === "active" && String(latestGoal.goal || "").trim()) {
+      activeGoal = String(latestGoal.goal);
+      const parsed = parseGoalBounds(activeGoal);
+      const maxMinutes = Number(latestGoal.maxMinutes) > 0 ? Number(latestGoal.maxMinutes) : parsed.maxMinutes;
+      goalBounds = {
+        maxAttempts: Number(latestGoal.maxAttempts) > 0 ? Number(latestGoal.maxAttempts) : parsed.maxAttempts,
+        maxMinutes,
+        deadlineAt: Number(latestGoal.deadlineAt) > Date.now() ? Number(latestGoal.deadlineAt) : Date.now() + maxMinutes * 60000,
+      };
+    }
     if (typeof body.goal === "string" && body.goal.trim()) {
       activeGoal = body.goal.trim().slice(0, 2000);
-      codingDb.appendEvent(session.id, "goal_marker", { payload: { goal: activeGoal, status: "active" } });
+      const parsed = parseGoalBounds(activeGoal);
+      const deadlineAt = Date.now() + parsed.maxMinutes * 60000;
+      goalBounds = { ...parsed, deadlineAt };
+      codingDb.appendEvent(session.id, "goal_marker", {
+        payload: {
+          goal: activeGoal, status: "active", progress: 0, attempts: 0,
+          criteria: parseGoalCriteria(activeGoal).map((text) => ({ text, done: false, evidence: "" })),
+          maxAttempts: parsed.maxAttempts, maxMinutes: parsed.maxMinutes, deadlineAt, setAt: Date.now(),
+        },
+      });
     }
   }
   const historyTexts = [
@@ -178,7 +198,21 @@ export async function handleCodingChat(req, res) {
       else if (event.type === "question.resolved")
         codingDb.appendEvent(session.id, "question", { payload: { question: event.question || "", options: event.options || [], answer: event.answer || "" } });
       else if (event.type === "goal.review")
-        codingDb.appendEvent(session.id, "goal_marker", { payload: { goal: event.goal || "", status: event.verdict === "achieved" ? "achieved" : "active", review: event.reason || "", verdict: event.verdict || "" } });
+        /* Checkpoint + lịch sử: mỗi lượt rà soát lưu một goal_marker với
+           tiến độ, tiêu chí, kết quả kiểm tra và mốc thời gian — đóng
+           phiên/mở lại đều khôi phục được từ đây. */
+        codingDb.appendEvent(session.id, "goal_marker", {
+          payload: {
+            goal: event.goal || "", status: event.verdict === "achieved" ? "achieved" : "active",
+            review: event.reason || "", verdict: event.verdict || "",
+            progress: typeof event.progress === "number" ? event.progress : null,
+            criteria: Array.isArray(event.criteria) ? event.criteria : null,
+            attempt: event.attempt || 0, maxAttempts: event.maxAttempts || null,
+            maxMinutes: event.maxMinutes || null, deadlineAt: event.deadlineAt || null,
+            verifyResults: Array.isArray(event.verifyResults) ? event.verifyResults : null,
+            completedAt: event.completedAt || null, at: Date.now(),
+          },
+        });
       else if (event.type === "undo.snapshot" && Array.isArray(event.files) && event.files.length)
         codingDb.appendEvent(session.id, "undo_snapshot", { payload: { files: event.files } });
     } catch {}
@@ -195,7 +229,7 @@ export async function handleCodingChat(req, res) {
         ...historyTexts,
         { role: "user", content: task },
       ],
-      emit, signal: abort.signal, userId: authUser.id, goal: activeGoal, visionFallback, allowedModelIds, contextLimit,
+      emit, signal: abort.signal, userId: authUser.id, goal: activeGoal, goalBounds, visionFallback, allowedModelIds, contextLimit,
     });
     for (const chunk of (finalText.match(/[\s\S]{1,40}/g) || []))
       emit({ type: "text.delta", text: chunk });
@@ -531,22 +565,45 @@ export async function handleCodingGoal(req, res, sidParam) {
   const goal = String(b.goal || "").trim().slice(0, 2000);
   if (action === "set") {
     if (!goal) return sendJson(res, 400, { code: "invalid_input", detail: "Thiếu nội dung mục tiêu" });
-    codingDb.appendEvent(sid, "goal_marker", { payload: { goal, status: "active" } });
-    return sendJson(res, 200, { ok: true, status: "active", goal });
+    const parsed = parseGoalBounds(goal);
+    const deadlineAt = Date.now() + parsed.maxMinutes * 60000;
+    const criteria = parseGoalCriteria(goal).map((text) => ({ text, done: false, evidence: "" }));
+    codingDb.appendEvent(sid, "goal_marker", {
+      payload: {
+        goal, status: "active", progress: 0, attempts: 0, criteria,
+        maxAttempts: parsed.maxAttempts, maxMinutes: parsed.maxMinutes, deadlineAt, setAt: Date.now(),
+      },
+    });
+    return sendJson(res, 200, { ok: true, status: "active", goal, progress: 0, criteria, maxAttempts: parsed.maxAttempts, maxMinutes: parsed.maxMinutes, deadlineAt });
   }
   if (!["pause", "resume", "clear"].includes(action))
     return sendJson(res, 400, { code: "invalid_input", detail: "Hành động không hợp lệ" });
   const evs = codingDb.listEvents(sid);
-  let curGoal = "", curStatus = "";
-  for (const e of evs) if (e.kind === "goal_marker") { curGoal = e.payload?.goal || ""; curStatus = e.payload?.status || ""; }
+  let latestMarker = null;
+  for (const e of evs) if (e.kind === "goal_marker") latestMarker = e.payload || {};
+  const curGoal = latestMarker?.goal || "";
+  const keep = {
+    goal: curGoal,
+    progress: latestMarker?.progress ?? 0,
+    criteria: latestMarker?.criteria || parseGoalCriteria(curGoal).map((text) => ({ text, done: false, evidence: "" })),
+    attempts: latestMarker?.attempts ?? latestMarker?.attempt ?? 0,
+    maxAttempts: latestMarker?.maxAttempts || parseGoalBounds(curGoal).maxAttempts,
+    maxMinutes: latestMarker?.maxMinutes || parseGoalBounds(curGoal).maxMinutes,
+    deadlineAt: latestMarker?.deadlineAt || null,
+    verifyResults: latestMarker?.verifyResults || null,
+  };
   if (action === "pause") {
-    codingDb.appendEvent(sid, "goal_marker", { payload: { goal: curGoal, status: "paused" } });
-    return sendJson(res, 200, { ok: true, status: "paused", goal: curGoal });
+    codingDb.appendEvent(sid, "goal_marker", { payload: { ...keep, status: "paused", pausedAt: Date.now() } });
+    return sendJson(res, 200, { ok: true, status: "paused", goal: curGoal, progress: keep.progress, criteria: keep.criteria });
   }
   if (action === "resume") {
     if (!curGoal) return sendJson(res, 400, { code: "no_goal", detail: "Phiên này chưa có mục tiêu nào để tiếp tục" });
-    codingDb.appendEvent(sid, "goal_marker", { payload: { goal: curGoal, status: "active" } });
-    return sendJson(res, 200, { ok: true, status: "active", goal: curGoal });
+    /* Tiếp tục với ngân sách tươi nếu hạn cũ đã qua. */
+    const deadlineAt = keep.deadlineAt && Number(keep.deadlineAt) > Date.now()
+      ? Number(keep.deadlineAt)
+      : Date.now() + keep.maxMinutes * 60000;
+    codingDb.appendEvent(sid, "goal_marker", { payload: { ...keep, status: "active", deadlineAt, resumedAt: Date.now() } });
+    return sendJson(res, 200, { ok: true, status: "active", goal: curGoal, progress: keep.progress, criteria: keep.criteria, maxAttempts: keep.maxAttempts, maxMinutes: keep.maxMinutes, deadlineAt });
   }
   codingDb.appendEvent(sid, "goal_marker", { payload: { goal: "", status: "cleared" } });
   return sendJson(res, 200, { ok: true, status: "cleared", goal: "" });
